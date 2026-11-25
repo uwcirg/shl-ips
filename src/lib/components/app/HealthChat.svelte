@@ -6,10 +6,16 @@
   PromptInput) so those pieces can later be swapped for dedicated components.
 -->
 <script lang="ts">
-  import { afterUpdate, getContext } from 'svelte';
+  import { afterUpdate, getContext, onMount } from 'svelte';
   import { useChat } from '@ai-sdk/svelte';
-  import { Alert, Button, Icon, Input, Spinner } from '@sveltestrap/sveltestrap';
-  import { DEFAULT_HEALTH_CHAT_MODE, HEALTH_CHAT_API, MAX_TOOL_STEPS } from '$lib/config/chat';
+  import { Alert, Button, Icon, Input, Label, Spinner } from '@sveltestrap/sveltestrap';
+  import {
+    DEFAULT_HEALTH_CHAT_MODE,
+    HEALTH_CHAT_API,
+    MAX_TOOL_STEPS,
+    SELECTABLE_MODELS,
+    type SelectableModel
+  } from '$lib/config/chat';
   import type FHIRDataService from '$lib/utils/FHIRDataService';
   import type { IAuthService } from '$lib/utils/types';
   import { buildRecordContext, type RecordContext } from '$lib/utils/recordContext';
@@ -21,6 +27,27 @@
   const syncing = fhirDataService.syncing;
   // Toggled by the switch above the conversation; applies from the next question on
   let useTools = DEFAULT_HEALTH_CHAT_MODE === 'tools';
+  // The server's configured model: a name, null when none is configured (the user chooses
+  // from SELECTABLE_MODELS instead), or undefined until the server has answered
+  let configuredModel: string | null | undefined;
+  let selectedModel: SelectableModel = SELECTABLE_MODELS[0];
+
+  // The token is fetched per request so silent renewals are picked up
+  async function authorizedFetch(url: RequestInfo | URL, init?: RequestInit) {
+    const headers = new Headers(init?.headers);
+    const token = await authService.getAccessToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return fetch(url, { ...init, headers });
+  }
+
+  onMount(async () => {
+    try {
+      const response = await authorizedFetch(HEALTH_CHAT_API);
+      if (response.ok) configuredModel = (await response.json()).model ?? null;
+    } catch {
+      // Leave it unknown: no model picker, and the server falls back to its default
+    }
+  });
 
   const { messages, input, handleSubmit, status, error, stop } = useChat({
     api: HEALTH_CHAT_API,
@@ -43,19 +70,19 @@
         }
       }
     },
-    // The token is fetched per request so silent renewals are picked up. The mode is added here
-    // rather than through useChat's body option, which is fixed when the hook is created, so
-    // every request (including the automatic follow-ups carrying tool results) gets the
-    // switch's current value
-    fetch: async (url, init) => {
-      const headers = new Headers(init?.headers);
-      const token = await authService.getAccessToken();
-      if (token) headers.set('Authorization', `Bearer ${token}`);
+    // The mode and model are added here rather than through useChat's body option, which is
+    // fixed when the hook is created, so every request (including the automatic follow-ups
+    // carrying tool results) gets the controls' current values
+    fetch: (url, init) => {
       const body =
         typeof init?.body === 'string'
-          ? JSON.stringify({ ...JSON.parse(init.body), mode: useTools ? 'tools' : 'record' })
+          ? JSON.stringify({
+              ...JSON.parse(init.body),
+              mode: useTools ? 'tools' : 'record',
+              ...(configuredModel === null && { model: selectedModel })
+            })
           : init?.body;
-      return fetch(url, { ...init, headers, body });
+      return authorizedFetch(url, { ...init, body });
     }
   });
 
@@ -120,23 +147,45 @@
     team about health decisions.
   </p>
 
-  <!-- Locked while answering so a question and its tool follow-ups share one mode -->
-  <div class="d-flex flex-column align-items-end">
-    <!-- reverse puts the label to the left of the switch; the label inherits the muted text -->
-    <Input
-      type="switch"
-      id="health-chat-mode"
-      reverse
-      bind:checked={useTools}
-      disabled={busy}
-      label="Enable tool calls"
-      aria-describedby="health-chat-mode-help"
-    />
-    <span id="health-chat-mode-help" class="text-muted small">
-      {useTools
-        ? 'Enabled: The model will search your record as needed'
-        : 'Disabled: Your record will be sent with each question'}
-    </span>
+  <!-- Chat controls, locked while answering so a question and its tool follow-ups share one
+       mode and one model -->
+  <div class="d-flex flex-wrap justify-content-end align-items-start column-gap-4 row-gap-2">
+    <div class="d-flex flex-column align-items-end">
+      <!-- reverse puts the label to the left of the switch; the label inherits the muted text -->
+      <Input
+        type="switch"
+        id="health-chat-mode"
+        reverse
+        bind:checked={useTools}
+        disabled={busy}
+        label="Enable tool calls"
+        aria-describedby="health-chat-mode-help"
+      />
+      <span id="health-chat-mode-help" class="text-muted small">
+        {useTools
+          ? 'Enabled: The model will search your record as needed'
+          : 'Disabled: Your record will be sent with each question'}
+      </span>
+    </div>
+
+    <!-- Model picker, only when the server has no model configured -->
+    {#if configuredModel === null}
+      <div class="d-flex align-items-center gap-2">
+        <Label for="health-chat-model" class="mb-0">Model</Label>
+        <Input
+          type="select"
+          id="health-chat-model"
+          bsSize="sm"
+          class="w-auto"
+          bind:value={selectedModel}
+          disabled={busy}
+        >
+          {#each SELECTABLE_MODELS as model}
+            <option value={model}>{model}</option>
+          {/each}
+        </Input>
+      </div>
+    {/if}
   </div>
 
   <!-- Conversation -->

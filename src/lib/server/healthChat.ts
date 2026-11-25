@@ -11,7 +11,13 @@ import {
   type Message
 } from 'ai';
 import { z } from 'zod';
-import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS, MAX_RECORD_CHARS } from '$lib/config/chat';
+import {
+  MAX_HISTORY_MESSAGES,
+  MAX_MESSAGE_CHARS,
+  MAX_RECORD_CHARS,
+  SELECTABLE_MODELS,
+  type SelectableModel
+} from '$lib/config/chat';
 import { RECORD_TOOL_DEFINITIONS } from '$lib/config/chatTools';
 
 /**
@@ -33,9 +39,10 @@ export const RECORD_TOOLS = Object.fromEntries(
 export interface HealthChatHandlerOptions {
   /**
    * Returns the model to answer with, or undefined when chat isn't configured (e.g. no API key),
-   * in which case requests get a 503. Called per request.
+   * in which case requests get a 503. Called per request with the model the user chose, if any
+   * (one of SELECTABLE_MODELS); it's up to the caller whether a configured model overrides it.
    */
-  model: () => LanguageModelV1 | undefined;
+  model: (selected?: SelectableModel) => LanguageModelV1 | undefined;
   /** Most recent messages forwarded to the model. Defaults to MAX_HISTORY_MESSAGES. */
   maxMessages?: number;
   /** Longest accepted serialized record. Defaults to MAX_RECORD_CHARS. */
@@ -99,7 +106,7 @@ export function buildToolsSystemPrompt(): string {
  *
  *   export const POST = createHealthChatHandler({ model: () => provider?.chat(LLM_MODEL) });
  *
- * Expects { messages: [{ role: 'user' | 'assistant', content }], record } and responds with
+ * Expects { messages: [{ role: 'user' | 'assistant', content }], record, model? } and responds with
  * 400 for an invalid body, 403 when authorize rejects, 503 when no model is configured, and a
  * streamed answer otherwise. Messages and the record are health data and are never logged.
  */
@@ -122,6 +129,8 @@ export function createHealthChatHandler(options: HealthChatHandlerOptions): Requ
       )
       .min(1),
     mode: z.enum(['record', 'tools']).default('record'),
+    // Only names from the list are accepted, so users can't route requests to arbitrary models
+    model: z.enum(SELECTABLE_MODELS).optional(),
     // Required in 'record' mode, unused in 'tools' mode
     record: z.string().max(maxRecordChars).optional()
   });
@@ -141,7 +150,7 @@ export function createHealthChatHandler(options: HealthChatHandlerOptions): Requ
     if (!parsed.success) {
       return failure(400, 'Invalid chat request');
     }
-    const { messages, mode, record } = parsed.data;
+    const { messages, mode, record, model: selected } = parsed.data;
     if (mode === 'record' && record === undefined) {
       return failure(400, 'Invalid chat request');
     }
@@ -153,7 +162,7 @@ export function createHealthChatHandler(options: HealthChatHandlerOptions): Requ
       return failure(400, 'The last message must be a question from the user');
     }
 
-    const model = options.model();
+    const model = options.model(selected);
     if (!model) {
       console.error('health-chat: no model configured (is LLM_API_KEY set?)');
       return failure(503, UNAVAILABLE);

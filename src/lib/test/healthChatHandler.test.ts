@@ -142,6 +142,26 @@ describe('health chat handler', () => {
     expect(logged).not.toContain(question.content);
   });
 
+  it('passes the chosen model to the model factory', async () => {
+    const { model } = mockModel();
+    const factory = vi.fn(() => model);
+    const handler = createHealthChatHandler({ model: factory });
+
+    await handler(post({ messages: [question], record: '', model: 'qwen3:8b' }));
+    await handler(post({ messages: [question], record: '' }));
+
+    expect(factory.mock.calls).toEqual([['qwen3:8b'], [undefined]]);
+  });
+
+  it('rejects a model that is not in the selectable list', async () => {
+    const { model } = mockModel();
+    const handler = createHealthChatHandler({ model: () => model });
+
+    const response = await handler(post({ messages: [question], record: '', model: 'gpt-4o' }));
+
+    expect(response.status).toBe(400);
+  });
+
   it('responds 403 when authorize rejects', async () => {
     const { model } = mockModel();
     const handler = createHealthChatHandler({ model: () => model, authorize: () => false });
