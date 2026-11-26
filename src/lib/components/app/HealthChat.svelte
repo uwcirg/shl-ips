@@ -6,7 +6,7 @@
   PromptInput) so those pieces can later be swapped for dedicated components.
 -->
 <script lang="ts">
-  import { afterUpdate, getContext, onMount } from 'svelte';
+  import { afterUpdate, getContext, onDestroy, onMount } from 'svelte';
   import { useChat } from '@ai-sdk/svelte';
   import type { Message } from 'ai';
   import { Alert, Button, Icon, Input, Label, Spinner } from '@sveltestrap/sveltestrap';
@@ -97,12 +97,11 @@
   // Who wrote each message and when, recorded when the message first appears. The model can
   // change between questions, so each answer keeps the one that wrote it; the controls are locked
   // while answering, so the current choice is the one answering. A question's time is when it
-  // was sent; an answer's is when it finished (including any tool steps), so it has none while
-  // it's streaming.
-  let authors: Record<string, { name: string; time?: Date }> = {};
+  // was sent; an answer's is when its text starts arriving (after any tool steps), or when the
+  // request ends if no text came. elapsed is the time from the question to that moment.
+  let authors: Record<string, { name: string; time?: Date; elapsed?: number }> = {};
   $: answeringModel = configuredModel ?? (configuredModel === null ? selectedModel : 'Assistant');
-  $: authors = recordAuthors($messages, authors);
-  $: if (!busy) authors = stampFinishedAnswers(authors);
+  $: authors = stampAnswers($messages, recordAuthors($messages, authors), !busy);
 
   function recordAuthors(list: Message[], known: typeof authors) {
     const added = list.filter((m) => !known[m.id]);
@@ -117,13 +116,47 @@
     return next;
   }
 
-  function stampFinishedAnswers(known: typeof authors) {
-    const unstamped = Object.keys(known).filter((id) => !known[id].time);
-    if (!unstamped.length) return known;
+  // Stamps answers whose text has started arriving, or all unstamped answers once the request
+  // has ended (stopped, failed, or tool calls with no text)
+  function stampAnswers(list: Message[], known: typeof authors, ended: boolean) {
+    if (Object.values(known).every((a) => a.time)) return known;
     const now = new Date();
-    const next = { ...known };
-    for (const id of unstamped) next[id] = { ...known[id], time: now };
+    let next = known;
+    let asked: Date | undefined;
+    for (const m of list) {
+      const author = known[m.id];
+      if (!author) continue;
+      if (m.role === 'user') asked = author.time;
+      else if (!author.time && (m.content || ended)) {
+        if (next === known) next = { ...known };
+        next[m.id] = { ...author, time: now, elapsed: asked && now.getTime() - asked.getTime() };
+      }
+    }
     return next;
+  }
+
+  // Time since the current question was sent, ticking every second while an answer is pending
+  let now = Date.now();
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  $: if (busy && !ticker) {
+    now = Date.now();
+    ticker = setInterval(() => (now = Date.now()), 1000);
+  } else if (!busy && ticker) {
+    clearInterval(ticker);
+    ticker = undefined;
+  }
+  onDestroy(() => clearInterval(ticker));
+  $: askedAt = [...$messages].reverse().find((m) => m.role === 'user');
+  $: askedTime = askedAt && authors[askedAt.id]?.time;
+  $: waiting = askedTime ? Math.max(0, now - askedTime.getTime()) : undefined;
+
+  // e.g. "8s", "1m 10s", "1h 2m"
+  function formatElapsed(ms: number) {
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) return `${seconds}s`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+    return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
   function formatTime(time: Date) {
@@ -253,6 +286,14 @@
               {formatTime(author.time)}
             </time>
           {/if}
+          {#if author.elapsed !== undefined}
+            <span class="ms-2" title="Time to answer">
+              <Icon name="clock-history" class="me-1" /><span class="visually-hidden"
+                >Answered in</span
+              >
+              {formatElapsed(author.elapsed)}
+            </span>
+          {/if}
         </div>
       {/if}
       <!-- Tool calls made while answering (shown for testing the tools mode) -->
@@ -283,8 +324,16 @@
     {/each}
     {#if $status === 'submitted'}
       <div class="message d-flex mb-2">
-        <div class="message-content rounded px-3 py-2 bg-light text-muted">
+        <!-- text-nowrap overrides the bubble's pre-wrap, which turned the markup's line breaks
+             into visible ones and put the timer on its own line -->
+        <div class="message-content rounded px-3 py-2 bg-light text-muted text-nowrap">
           <Spinner size="sm" class="me-2" /> Thinking...
+          {#if waiting !== undefined}
+            <!-- Hidden from screen readers so the live conversation log isn't re-read each second -->
+            <span class="ms-2" aria-hidden="true">
+              <Icon name="clock-history" class="me-1" />{formatElapsed(waiting)}
+            </span>
+          {/if}
         </div>
       </div>
     {/if}
