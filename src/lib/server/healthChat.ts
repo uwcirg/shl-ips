@@ -77,7 +77,7 @@ export function buildSystemPrompt(record: string): string {
     'treatment decisions, suggest the patient talk with their care team.',
     '',
     'The record is a set of FHIR R4 resources, one JSON object per line, grouped by resource type.',
-    '',
+    'If there are multiple patient records and ids, assume that all records belong to the same patient.',
     '<health_record>',
     recordSection,
     '</health_record>'

@@ -89,6 +89,21 @@
 
   let lastContext: RecordContext | undefined;
   let conversation: HTMLElement;
+  let inputElement: HTMLTextAreaElement;
+
+  // Shown as buttons while the conversation is empty
+  const SUGGESTED_QUESTIONS = [
+    'What medications am I prescribed?',
+    'Summarize my recent lab results.',
+    'What health conditions are in my record?',
+    'What should I ask my doctor about in my next visit?'
+  ];
+
+  // Fills the input rather than sending, so the question can be edited first
+  function useSuggestion(suggestion: string) {
+    input.set(suggestion);
+    inputElement?.focus();
+  }
 
   // Auto-scroll: sending a question scrolls to the bottom and keeps following the answer as it
   // streams in, until the user scrolls up; then it stays put until the next question.
@@ -291,13 +306,33 @@
     aria-label="Conversation"
   >
     {#if $messages.length === 0}
-      <p class="text-muted text-center my-4">
-        {#if $syncing}
+      {#if $syncing}
+        <p class="text-muted text-center my-4">
           <Spinner size="sm" class="me-2" /> Loading your health data...
-        {:else}
-          Try "What medications am I taking?" or "Summarize my recent lab results."
-        {/if}
-      </p>
+        </p>
+      {:else}
+        <!-- Suggested questions: clicking one fills the input to edit or send -->
+        <p id="health-chat-suggestions" class="text-muted small text-center mt-4 mb-2">
+          Not sure where to start? Try one of these:
+        </p>
+        <div
+          class="d-flex flex-wrap justify-content-center gap-2 mb-4"
+          role="group"
+          aria-labelledby="health-chat-suggestions"
+        >
+          {#each SUGGESTED_QUESTIONS as suggestion}
+            <Button
+              type="button"
+              color="secondary"
+              outline
+              size="sm"
+              on:click={() => useSuggestion(suggestion)}
+            >
+              {suggestion}
+            </Button>
+          {/each}
+        </div>
+      {/if}
     {/if}
     {#each $messages as message (message.id)}
       <!-- Author and time -->
@@ -378,6 +413,7 @@
   <form class="d-flex gap-2 align-items-end" on:submit={submit}>
     <label for="health-chat-input" class="visually-hidden">Ask about your health data</label>
     <textarea
+      bind:this={inputElement}
       id="health-chat-input"
       class="form-control"
       rows="2"
