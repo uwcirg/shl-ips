@@ -6,7 +6,7 @@
   PromptInput) so those pieces can later be swapped for dedicated components.
 -->
 <script lang="ts">
-  import { afterUpdate, getContext, onDestroy, onMount } from 'svelte';
+  import { afterUpdate, getContext, onDestroy, onMount, tick } from 'svelte';
   import { useChat } from '@ai-sdk/svelte';
   import type { Message } from 'ai';
   import { Alert, Button, Icon, Input, Label, Spinner } from '@sveltestrap/sveltestrap';
@@ -89,6 +89,33 @@
 
   let lastContext: RecordContext | undefined;
   let conversation: HTMLElement;
+
+  // Auto-scroll: sending a question scrolls to the bottom and keeps following the answer as it
+  // streams in, until the user scrolls up; then it stays put until the next question.
+  // Scrolling up is detected as scrollTop dropping below where auto-scroll last put it, since
+  // new content only ever increases scrollHeight, never decreases scrollTop.
+  let following = false;
+  let followedTop = 0;
+
+  function scrollToBottom() {
+    if (!conversation) return;
+    conversation.scrollTop = conversation.scrollHeight;
+    followedTop = conversation.scrollTop;
+  }
+
+  function onConversationScroll() {
+    if (following && conversation.scrollTop < followedTop - 1) following = false;
+  }
+
+  async function followLatest() {
+    following = true;
+    await tick();
+    scrollToBottom();
+  }
+
+  afterUpdate(() => {
+    if (following) scrollToBottom();
+  });
 
   $: busy = $status === 'submitted' || $status === 'streaming';
   $: canSubmit = !busy && !$syncing && $input.trim().length > 0;
@@ -191,11 +218,12 @@
     if (useTools) {
       lastContext = undefined;
       handleSubmit();
-      return;
+    } else {
+      // Rebuilt for every question so newly imported data is included
+      lastContext = buildRecordContext(fhirDataService.getAllResourceCollections());
+      handleSubmit(undefined, { body: { record: lastContext.text } });
     }
-    // Rebuilt for every question so newly imported data is included
-    lastContext = buildRecordContext(fhirDataService.getAllResourceCollections());
-    handleSubmit(undefined, { body: { record: lastContext.text } });
+    followLatest();
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -203,11 +231,6 @@
       submit(event);
     }
   }
-
-  // Keep the newest message in view while answers stream in
-  afterUpdate(() => {
-    if (conversation) conversation.scrollTop = conversation.scrollHeight;
-  });
 </script>
 
 <div class="health-chat d-flex flex-column gap-3">
@@ -262,6 +285,7 @@
   <div
     class="conversation border rounded p-3"
     bind:this={conversation}
+    on:scroll={onConversationScroll}
     role="log"
     aria-live="polite"
     aria-label="Conversation"
