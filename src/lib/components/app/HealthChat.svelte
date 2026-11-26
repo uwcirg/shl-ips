@@ -8,6 +8,7 @@
 <script lang="ts">
   import { afterUpdate, getContext, onMount } from 'svelte';
   import { useChat } from '@ai-sdk/svelte';
+  import type { Message } from 'ai';
   import { Alert, Button, Icon, Input, Label, Spinner } from '@sveltestrap/sveltestrap';
   import {
     DEFAULT_HEALTH_CHAT_MODE,
@@ -92,6 +93,42 @@
   $: busy = $status === 'submitted' || $status === 'streaming';
   $: canSubmit = !busy && !$syncing && $input.trim().length > 0;
   $: errorMessage = $error ? describeError($error) : undefined;
+
+  // Who wrote each message and when, recorded when the message first appears. The model can
+  // change between questions, so each answer keeps the one that wrote it; the controls are locked
+  // while answering, so the current choice is the one answering. A question's time is when it
+  // was sent; an answer's is when it finished (including any tool steps), so it has none while
+  // it's streaming.
+  let authors: Record<string, { name: string; time?: Date }> = {};
+  $: answeringModel = configuredModel ?? (configuredModel === null ? selectedModel : 'Assistant');
+  $: authors = recordAuthors($messages, authors);
+  $: if (!busy) authors = stampFinishedAnswers(authors);
+
+  function recordAuthors(list: Message[], known: typeof authors) {
+    const added = list.filter((m) => !known[m.id]);
+    if (!added.length) return known;
+    const next = { ...known };
+    for (const m of added) {
+      next[m.id] =
+        m.role === 'user'
+          ? { name: 'You', time: m.createdAt ? new Date(m.createdAt) : new Date() }
+          : { name: answeringModel };
+    }
+    return next;
+  }
+
+  function stampFinishedAnswers(known: typeof authors) {
+    const unstamped = Object.keys(known).filter((id) => !known[id].time);
+    if (!unstamped.length) return known;
+    const now = new Date();
+    const next = { ...known };
+    for (const id of unstamped) next[id] = { ...known[id], time: now };
+    return next;
+  }
+
+  function formatTime(time: Date) {
+    return time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
 
   // Errors from the endpoint arrive as the raw response body, usually { message }
   function describeError(err: Error): string {
@@ -206,6 +243,18 @@
       </p>
     {/if}
     {#each $messages as message (message.id)}
+      <!-- Author and time -->
+      {@const author = authors[message.id]}
+      {#if author}
+        <div class="small text-muted mb-1" class:text-end={message.role === 'user'}>
+          <span class="fw-semibold">{author.name}</span>
+          {#if author.time}
+            <time datetime={author.time.toISOString()} class="ms-1">
+              {formatTime(author.time)}
+            </time>
+          {/if}
+        </div>
+      {/if}
       <!-- Tool calls made while answering (shown for testing the tools mode) -->
       {#each message.parts ?? [] as part}
         {#if part.type === 'tool-invocation'}
@@ -227,7 +276,6 @@
           class:text-white={message.role === 'user'}
           class:bg-light={message.role !== 'user'}
         >
-          <span class="visually-hidden">{message.role === 'user' ? 'You:' : 'Assistant:'}</span>
           {message.content}
         </div>
       </div>
