@@ -151,9 +151,40 @@
   let dismissedError: Error | undefined;
   $: errorMessage = $error && $error !== dismissedError ? describeError($error) : undefined;
 
+  // Resolves once useChat has settled after stop(): an in-flight step (e.g. a tool result being
+  // applied) can still write messages until the status leaves 'submitted' / 'streaming'. The
+  // timeout is a fallback in case the status never changes.
+  function waitUntilIdle(timeoutMs = 2000) {
+    return new Promise<void>((resolve) => {
+      let unsubscribe: (() => void) | undefined;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        // subscribe() calls back synchronously, before unsubscribe is assigned
+        queueMicrotask(() => unsubscribe?.());
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      unsubscribe = status.subscribe((s) => {
+        if (s !== 'submitted' && s !== 'streaming') finish();
+      });
+    });
+  }
+
   // Starts over: no history is sent with the next question, and the suggestions show again.
-  // Disabled while answering, so a streaming answer can't land in the cleared conversation.
-  function clearChat() {
+  // A response in progress is stopped first, and the chat is cleared once it has settled, so
+  // the stopped answer can't land back in the cleared conversation.
+  let clearing = false;
+  async function clearChat() {
+    if (clearing) return;
+    clearing = true;
+    if (busy) {
+      stop();
+      await waitUntilIdle();
+    }
+    clearing = false;
     setMessages([]);
     authors = {};
     lastContext = undefined;
@@ -439,7 +470,7 @@
       size="sm"
       class="position-absolute bottom-0 end-0 m-2 border shadow-sm"
       style="right: {scrollbarWidth}px"
-      disabled={busy}
+      disabled={clearing}
       on:click={clearChat}
     >
       <Icon name="arrow-counterclockwise" class="me-1" /> Clear chat
