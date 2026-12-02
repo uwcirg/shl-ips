@@ -62,14 +62,31 @@ function streamResponse(text: string) {
   );
 }
 
+// Stubs fetch for the chat. The component GETs the endpoint on mount to learn the configured
+// model; that is answered here, and only the chat requests (POSTs) reach `respond` and are
+// recorded in the returned spy.
+function stubChatFetch(respond: () => Response, configuredModel: string | null = 'test-model') {
+  const posts = vi.fn((_url: string, _init?: RequestInit) => respond());
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? posts(url, init)
+        : new Response(JSON.stringify({ model: configuredModel }), {
+            headers: { 'Content-Type': 'application/json' }
+          })
+    )
+  );
+  return posts;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('HealthChat', () => {
   it('sends the question with a bearer token and the serialized record, then shows the answer', async () => {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => streamResponse('You have hypertension.'));
-    vi.stubGlobal('fetch', fetch);
+    const fetch = stubChatFetch(() => streamResponse('You have hypertension.'));
     renderChat();
 
     const input = screen.getByLabelText('Ask about your health data');
@@ -89,8 +106,7 @@ describe('HealthChat', () => {
   });
 
   it('submits on Enter', async () => {
-    const fetch = vi.fn(async () => streamResponse('ok'));
-    vi.stubGlobal('fetch', fetch);
+    const fetch = stubChatFetch(() => streamResponse('ok'));
     renderChat();
 
     const input = screen.getByLabelText('Ask about your health data');
@@ -107,9 +123,8 @@ describe('HealthChat', () => {
   });
 
   it('shows the message from an error response', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ message: 'Chat is not available right now' }), { status: 503 }))
+    stubChatFetch(
+      () => new Response(JSON.stringify({ message: 'Chat is not available right now' }), { status: 503 })
     );
     renderChat();
 
