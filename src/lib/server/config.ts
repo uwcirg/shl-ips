@@ -1,5 +1,11 @@
 export const AUTOCODER_API_KEY = process.env.AUTOCODER_API_KEY;
 
+// OpenAI-compatible LLM gateway used by the health record chat (/api/health-chat)
+export const LLM_API_KEY = process.env.LLM_API_KEY;
+export const LLM_API_BASE = process.env.LLM_API_BASE;
+// When unset, users choose a model in the chat from SELECTABLE_MODELS ($lib/config/chat)
+export const LLM_MODEL = process.env.LLM_MODEL || undefined;
+
 export const API_BASE = process.env.VITE_API_BASE;
 
 export const REDIRECT_URI = process.env.REDIRECT_URI;
