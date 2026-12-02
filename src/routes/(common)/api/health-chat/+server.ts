@@ -10,7 +10,7 @@ import { SELECTABLE_MODEL_PREFIX, SELECTABLE_MODELS } from '$lib/config/chat';
 // The generic OpenAI-compatible provider rather than @ai-sdk/openai: the latter treats any model
 // id starting with "o" (e.g. "ollama/mistral:7b") as an OpenAI reasoning model and rewrites the
 // request for it (system prompt sent as a "developer" message, sampling settings dropped).
-const provider = LLM_API_KEY
+const provider = LLM_API_KEY && LLM_API_BASE
   ? createOpenAICompatible({ name: 'llm-gateway', baseURL: LLM_API_BASE, apiKey: LLM_API_KEY })
   : undefined;
 
