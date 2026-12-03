@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Observation } from 'fhir/r4';
 import {
 	buildCombatPeriods,
 	buildCurrentJob,
@@ -130,5 +131,26 @@ describe('readOdhValues', () => {
 		]);
 		const values = readOdhValues(scenario.resources, { getId: (r) => r.id && `source-${r.id}` });
 		expect(values.currentWork.map((job) => job.id)).toEqual(['source-seed-0', 'source-seed-1']);
+	});
+
+	it('gives entries read from resources without ids an id from createId', () => {
+		const scenario = SCENARIOS.find((s) => s.name === 'round-trip')!;
+		const withoutIds = scenario.resources.map(({ id, ...resource }) => resource) as Observation[];
+		const values = readOdhValues(withoutIds, { createId: counterIds() });
+		const ids = [
+			values.employmentStatus,
+			...values.currentWork,
+			...values.pastWork,
+			...values.retirementDates,
+			...values.combatPeriods
+		].map((entry) => entry.id);
+		expect(ids.every(Boolean)).toBe(true);
+		expect(new Set(ids).size).toBe(ids.length);
+
+		// Ids the resources or getId do have are kept
+		const kept = readOdhValues(scenario.resources, { createId: counterIds() });
+		expect(kept.pastWork.map((job) => job.id)).toEqual(['seed-2', 'seed-3']);
+		const fromGetId = readOdhValues(withoutIds, { getId: () => 'from-get-id', createId: counterIds() });
+		expect(fromGetId.pastWork.map((job) => job.id)).toEqual(['from-get-id', 'from-get-id']);
 	});
 });

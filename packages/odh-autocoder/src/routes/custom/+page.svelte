@@ -31,7 +31,7 @@
 		description. Ids come from this page's <code>createId</code>.
 	</p>
 
-	<OdhFormProvider resources={editing} {createId} onsave={(r) => (saved = r)} let:submit let:reset let:isWorking>
+	<OdhFormProvider resources={editing} {createId} endpoint="/api/nio-autocoder" onsave={(r) => (saved = r)} let:submit let:reset let:isWorking>
 		<section class="card mb-3">
 			<div class="card-body">
 				<h2 class="h5">Your work</h2>

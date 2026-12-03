@@ -4,9 +4,9 @@
   import { createOdhFormState } from '../state/formState.js';
   import { createOdhFormContext, setOdhFormContext } from '../state/context.js';
   import {
-    DEFAULT_AUTOCODER_ENDPOINT,
     createAutocoderClient,
-    setAutocoderClient
+    setAutocoderClient,
+    unconfiguredAutocoderClient
   } from '../autocoder/client.js';
 
   // The ODH form without a layout: owns the form's state and gives it, and an autocoder client,
@@ -28,7 +28,7 @@
   /** Sections to save. Defaults to the sections shown in the layout. */
   export let sections: OdhSectionKey[] | undefined = undefined;
   /** The app's autocoder endpoint (see createAutocoderHandler in odh-autocoder/server) */
-  export let endpoint: string = DEFAULT_AUTOCODER_ENDPOINT;
+  export let endpoint: string | undefined = undefined;
   /** When set, autocoder requests carry an Authorization: Bearer header with its token */
   export let getAccessToken: (() => Promise<string | undefined>) | undefined = undefined;
 
@@ -46,7 +46,11 @@
 
   // Context is set once, so the client reads the current endpoint and getAccessToken per request
   setAutocoderClient({
-    code: (query, init) => createAutocoderClient({ endpoint, getAccessToken }).code(query, init)
+    code: (query, init) =>
+      (endpoint
+        ? createAutocoderClient({ endpoint, getAccessToken })
+        : unconfiguredAutocoderClient()
+      ).code(query, init)
   });
 
   /** Builds the resources and passes them to onsave */

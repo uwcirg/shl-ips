@@ -75,7 +75,7 @@ describe('JobDescriptionCoder', () => {
 	it('saves the suggestions the user picks', async () => {
 		mockFetch();
 		const onsave = vi.fn();
-		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder } });
+		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder, endpoint: '/coder' } });
 
 		await describeJob('nurse');
 		await fireEvent.click(await screen.findByLabelText('Licensed Practical Nurses'));
@@ -90,7 +90,7 @@ describe('JobDescriptionCoder', () => {
 	it('keeps the description under the not-coded codes when coding fails', async () => {
 		mockFetch(false);
 		const onsave = vi.fn();
-		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder } });
+		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder, endpoint: '/coder' } });
 
 		await describeJob('night nurse');
 

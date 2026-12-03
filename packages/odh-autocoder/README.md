@@ -68,7 +68,7 @@ The quickest way is the ready-made `OdhForm`: every section in an accordion, wit
   }
 </script>
 
-<OdhForm {resources} {onsave} createId={() => crypto.randomUUID()} />
+<OdhForm {resources} {onsave} endpoint="/api/nio-autocoder" createId={() => crypto.randomUUID()} />
 ```
 
 | Prop | Default | |
@@ -76,7 +76,7 @@ The quickest way is the ready-made `OdhForm`: every section in an accordion, wit
 | `resources` | `undefined` | Existing ODH Observations to edit. `undefined` gives a new, empty form. |
 | `onsave` | none | Called with the built resources when the user clicks **Save work info** |
 | `processing` | `false` | Shows the save button as busy |
-| `endpoint` | `/api/nio-autocoder` | Where coders send autocoder requests (the route from step 2) |
+| `endpoint` | none | Where coders send autocoder requests: the route from step 2, such as `/api/nio-autocoder`. The package has no default, so without it every autocoder request fails (with a console error saying so). |
 | `getAccessToken` | none | `() => Promise<string \| undefined>`. If set, autocoder requests carry `Authorization: Bearer <token>`. |
 | `subject` | none | A FHIR `Reference` (for example `{ reference: 'Patient/123' }`) set as every saved resource's `subject`. Without it, resources have no subject. |
 | `createId` | none | Makes ids for new entries. See [Resource ids](#resource-ids). |
@@ -145,7 +145,7 @@ Leave a value `undefined` when nothing has been picked; the builders save it as 
 Each form entry (one job, one date, the status) becomes one resource, and an entry's `id` becomes its resource's `id`. Ids are optional and come from the app:
 
 - `createId()` makes the id for each entry the user adds, and for a new form's defaults. Without it, those resources have no `id`.
-- `getId(resource)` gives the id for an entry read from an existing resource. It defaults to `resource.id`.
+- `getId(resource)` gives the id for an entry read from an existing resource. It defaults to `resource.id`. An entry whose resource has no id, or that `getId` gives none for, gets one from `createId` instead.
 
 An entry keeps its id while it's edited, and deleting one entry doesn't change the others. So an app can match each saved resource to the one it came from. The main app saves new entries under random UUIDs, and reads back the source identifier it recorded for each resource when it was first saved.
 
@@ -193,7 +193,7 @@ In this directory:
 
 ### Fixtures
 
-`src/test/fixtures/odh/*.json` hold the resources the main app's form produced before the extraction. The only difference is the ids: tests use a counting `createId` (`id-1`, `id-2`, ...), and keep the ids of the resources they read in. The builder and `OdhForm` tests must reproduce them exactly. If you change the output on purpose, update the fixtures in the same commit (`npx vitest run -u`) and review the diff.
+`src/test/fixtures/odh/*.json` hold the resources the main app's form produced before the extraction. The only difference is the ids: tests use a counting `createId` (`id-1`, `id-2`, ...), and keep the ids of the resources they read in. A resource they read without an id (the status, retirement dates and combat periods) gets the next `createId` id, in the order the form reads them. The builder and `OdhForm` tests must reproduce them exactly. If you change the output on purpose, update the fixtures in the same commit (`npx vitest run -u`) and review the diff.
 
 On Windows, run the tests from PowerShell or cmd. Under Git Bash, vitest loads twice through differently-cased drive paths, and every test file fails in `setup.ts` with "Cannot read properties of undefined (reading 'on')".
 

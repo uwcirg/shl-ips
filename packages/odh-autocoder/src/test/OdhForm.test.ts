@@ -49,7 +49,7 @@ describe('OdhForm', () => {
 			vi.fn(async () => ({ ok: false, status: 502, text: async () => 'Bad Gateway' }))
 		);
 		const onsave = vi.fn();
-		render(OdhForm, { props: { onsave } });
+		render(OdhForm, { props: { onsave, endpoint: '/api/nio-autocoder' } });
 
 		await fireEvent.input(screen.getByPlaceholderText('Search occupation...'), {
 			target: { value: 'night nurse' }
@@ -70,6 +70,22 @@ describe('OdhForm', () => {
 			code: '000000',
 			display: 'county hospital'
 		});
+	});
+
+	it('has no default endpoint: without one, autocoder requests fail without being sent', async () => {
+		const fetch = vi.fn();
+		vi.stubGlobal('fetch', fetch);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		render(OdhForm);
+
+		await fireEvent.input(screen.getByPlaceholderText('Search occupation...'), {
+			target: { value: 'nurse' }
+		});
+
+		await screen.findByText('Coding service unavailable. Please enter occupation manually.');
+		expect(fetch).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith(expect.stringContaining('no autocoder endpoint is configured'));
+		error.mockRestore();
 	});
 
 	it('sends autocoder requests to the given endpoint with the given token', async () => {

@@ -34,7 +34,6 @@ export {
 	isNotCoded,
 	notCoded,
 	withoutNotCoded,
-	DEFAULT_AUTOCODER_ENDPOINT,
 	type AutocoderClient,
 	type AutocoderClientOptions,
 	type AutocoderQuery

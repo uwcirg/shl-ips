@@ -19,7 +19,7 @@
   /** Shows the save button as busy */
   export let processing: boolean = false;
   /** The app's autocoder endpoint (see createAutocoderHandler in odh-autocoder/server) */
-  export let endpoint: string = '/api/nio-autocoder';
+  export let endpoint: string | undefined = undefined;
   /** When set, autocoder requests carry an Authorization: Bearer header with its token */
   export let getAccessToken: (() => Promise<string | undefined>) | undefined = undefined;
   /** Subject of the saved resources (e.g. the patient); they have none when not given */

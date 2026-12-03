@@ -26,7 +26,7 @@
 
 	<div class="card mb-4">
 		<div class="card-body">
-			<OdhForm resources={editing} {onsave} />
+			<OdhForm resources={editing} {onsave} endpoint="/api/nio-autocoder" />
 		</div>
 	</div>
 

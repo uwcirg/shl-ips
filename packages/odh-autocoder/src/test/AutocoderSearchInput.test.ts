@@ -28,7 +28,13 @@ function mockFetch(response: { ok: boolean; status: number; body: string }) {
 
 function renderInput(props: Record<string, unknown> = {}) {
 	return render(AutocoderSearchInput, {
-		props: { mode: 'Occupation', value: undefined, id: 'occ', ...props }
+		props: {
+			mode: 'Occupation',
+			value: undefined,
+			id: 'occ',
+			client: createAutocoderClient({ endpoint: '/api/nio-autocoder' }),
+			...props
+		}
 	});
 }
 
@@ -50,7 +56,12 @@ describe('AutocoderSearchInput', () => {
 
 	it('fetches suggestions as the user types and applies the chosen one', async () => {
 		const fetch = mockFetch({ ok: true, status: 200, body: JSON.stringify(suggestions) });
-		renderInput({ client: createAutocoderClient({ getAccessToken: async () => 'access-token-1' }) });
+		renderInput({
+			client: createAutocoderClient({
+				endpoint: '/api/nio-autocoder',
+				getAccessToken: async () => 'access-token-1'
+			})
+		});
 
 		await type('nurse');
 

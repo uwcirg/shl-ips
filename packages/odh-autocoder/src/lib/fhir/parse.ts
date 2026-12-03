@@ -16,10 +16,11 @@ import {
 
 // Reads existing ODH resources back into form entries, so saved work info can be edited.
 
-export interface OdhReadOptions {
+export interface OdhReadOptions extends OdhIdOptions {
 	/**
 	 * The id to give the entry read from a resource, which becomes the id of the resource it's
-	 * saved as. Defaults to the resource's own id.
+	 * saved as. Defaults to the resource's own id. An entry whose resource has no id (or that
+	 * getId gives none for) gets one from createId, if there is one.
 	 */
 	getId?: (resource: Observation) => string | undefined;
 }
@@ -43,8 +44,11 @@ function isCurrentJob(resource: Observation): boolean {
 	);
 }
 
-function idOf(resource: Observation, { getId = (r) => r.id }: OdhReadOptions): { id?: string } {
-	const id = getId(resource);
+function idOf(
+	resource: Observation,
+	{ getId = (r) => r.id, createId }: OdhReadOptions
+): { id?: string } {
+	const id = getId(resource) || createId?.();
 	return id ? { id } : {};
 }
 
@@ -131,7 +135,7 @@ export function readCombatPeriods(
  */
 export function readOdhValues(
 	resources: Observation[] | undefined,
-	options: OdhReadOptions & OdhIdOptions = {}
+	options: OdhReadOptions = {}
 ): OdhFormValues {
 	if (!resources?.length) {
 		return defaultOdhFormValues(options);
