@@ -135,7 +135,7 @@ describe('readOdhValues', () => {
 
 	it('gives entries read from resources without ids an id from createId', () => {
 		const scenario = SCENARIOS.find((s) => s.name === 'round-trip')!;
-		const withoutIds = scenario.resources.map(({ id, ...resource }) => resource) as Observation[];
+		const withoutIds = scenario.resources!.map(({ id, ...resource }) => resource) as Observation[];
 		const values = readOdhValues(withoutIds, { createId: counterIds() });
 		const ids = [
 			values.employmentStatus,
