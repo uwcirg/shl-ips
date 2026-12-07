@@ -17,6 +17,7 @@ import {
   isValidUrl,
   clearURLOfParams,
   getDemographicsFromPatient,
+  getFirstName,
   constructPatientResource,
   buildPatientSearchQuery,
   fetchEverything,
@@ -455,6 +456,36 @@ describe('getDemographicsFromPatient', () => {
   it('omits fields that are absent on a minimal patient', () => {
     const demographics = getDemographicsFromPatient({ resourceType: 'Patient' } as any);
     expect(demographics).toEqual({});
+  });
+});
+
+describe('getFirstName', () => {
+  const profile = { given_name: 'Daniel', preferred_username: 'dlorigan' };
+
+  it('prefers the first name from About Me', () => {
+    expect(getFirstName({ first: 'Dan' }, profile)).toBe('Dan');
+  });
+
+  it('falls back to the given name from the account login', () => {
+    expect(getFirstName({}, profile)).toBe('Daniel');
+    expect(getFirstName(undefined, profile)).toBe('Daniel');
+  });
+
+  it('falls back to the username', () => {
+    expect(getFirstName({}, { preferred_username: 'dlorigan' })).toBe('dlorigan');
+  });
+
+  it('skips names that are blank', () => {
+    expect(getFirstName({ first: '  ' }, { given_name: '', preferred_username: 'dlorigan' })).toBe('dlorigan');
+  });
+
+  it('trims the name it returns', () => {
+    expect(getFirstName({ first: ' Dan ' }, profile)).toBe('Dan');
+  });
+
+  it('returns an empty string when no name is known', () => {
+    expect(getFirstName(undefined, undefined)).toBe('');
+    expect(getFirstName(null, null)).toBe('');
   });
 });
 
