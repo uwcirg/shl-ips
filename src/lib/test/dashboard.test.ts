@@ -1,0 +1,459 @@
+import { describe, expect, it } from 'vitest';
+import { CATEGORIES, METHODS } from '$lib/config/tags';
+import type { SHLAdminParams } from '$lib/utils/types';
+import {
+  EXPIRING_SOON_DAYS,
+  RECENTLY_EXPIRED_DAYS,
+  STALE_SOURCE_DAYS,
+  buildDashboardNotices,
+  getGreeting,
+  getRecentShls,
+  getShlExpiryStatus,
+  getShlLabel,
+  getSourceType,
+  hasSourceType,
+  isActiveShl,
+  summarizeSources,
+  type DashboardLinks,
+  type SourceInfo
+} from '$lib/utils/dashboard';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date('2026-06-15T12:00:00Z');
+
+function daysFromNow(days: number): Date {
+  return new Date(NOW.getTime() + days * DAY_MS);
+}
+
+// Expiration in epoch seconds, as the SHL server stores it
+function expIn(days: number): number {
+  return daysFromNow(days).getTime() / 1000;
+}
+
+function makeShl(overrides: Partial<SHLAdminParams> = {}): SHLAdminParams {
+  return {
+    id: 'shl-1',
+    url: 'https://example.org/shl-1',
+    managementToken: 'token',
+    key: 'key',
+    files: [],
+    ...overrides
+  };
+}
+
+function makeSource(overrides: Partial<SourceInfo> = {}): SourceInfo {
+  return {
+    category: CATEGORIES.PROVIDER_HEALTH_RECORD,
+    method: METHODS.PROVIDER_HEALTH_RECORD_SOF,
+    source: 'https://fhir.danville.example/r4',
+    sourceName: 'Danville Medical Center',
+    lastUpdated: daysFromNow(-10).toISOString(),
+    ...overrides
+  };
+}
+
+const providerSource = makeSource();
+const insuranceSource = makeSource({
+  method: METHODS.PROVIDER_HEALTH_RECORD_CARINBB,
+  source: 'https://fhir.healthplan.example/r4',
+  sourceName: 'Example Health Plan'
+});
+const adSearchSource = makeSource({
+  category: CATEGORIES.ADVANCE_DIRECTIVES,
+  method: METHODS.ADVANCE_DIRECTIVES_SEARCH,
+  source: 'https://ad.example/fhir',
+  sourceName: 'AD Registry'
+});
+const polstSource = makeSource({
+  category: CATEGORIES.ADVANCE_DIRECTIVES,
+  method: METHODS.ADVANCE_DIRECTIVES_CREATE_POLST,
+  source: 'polst-form',
+  sourceName: 'My POLST'
+});
+const storySource = makeSource({
+  category: CATEGORIES.PATIENT_STORY,
+  method: METHODS.PATIENT_STORY_FORM,
+  source: 'patient-story-form',
+  sourceName: 'My Story'
+});
+const urlSource = makeSource({
+  method: METHODS.PROVIDER_HEALTH_RECORD_URL,
+  source: 'https://fhir.other.example',
+  sourceName: 'https://fhir.other.example'
+});
+
+const ALL_LINKS: DashboardLinks = {
+  provider: '/data/add/provider-health-record/provider-health-record-sof',
+  story: '/data#patient-story',
+  share: '/share',
+  forms: {
+    [METHODS.PROVIDER_HEALTH_RECORD_SOF]: '/data/add/provider-health-record/provider-health-record-sof',
+    [METHODS.PROVIDER_HEALTH_RECORD_CARINBB]: '/data/add/provider-health-record/provider-health-record-carinbb'
+  }
+};
+
+function notices(input: {
+  shls?: SHLAdminParams[];
+  sources?: SourceInfo[];
+  links?: DashboardLinks;
+  dismissed?: string[];
+}) {
+  return buildDashboardNotices({
+    now: NOW,
+    shls: input.shls ?? [],
+    sources: input.sources ?? [],
+    links: input.links ?? ALL_LINKS,
+    dismissed: new Set(input.dismissed ?? [])
+  });
+}
+
+function ids(list: { id: string }[]): string[] {
+  return list.map((notice) => notice.id);
+}
+
+describe('getGreeting', () => {
+  it.each([
+    [0, 'Good evening'],
+    [4, 'Good evening'],
+    [5, 'Good morning'],
+    [11, 'Good morning'],
+    [12, 'Good afternoon'],
+    [16, 'Good afternoon'],
+    [17, 'Good evening'],
+    [23, 'Good evening']
+  ])('hour %i gives "%s"', (hour, greeting) => {
+    expect(getGreeting(hour)).toBe(greeting);
+  });
+});
+
+describe('getSourceType', () => {
+  it.each([
+    [METHODS.PROVIDER_HEALTH_RECORD_SOF, 'provider'],
+    [METHODS.PROVIDER_HEALTH_RECORD_SOF_SEARCH, 'provider'],
+    [METHODS.PROVIDER_HEALTH_RECORD_TEFCA, 'provider'],
+    [METHODS.PROVIDER_HEALTH_RECORD_CARINBB, 'insurance'],
+    [METHODS.PROVIDER_HEALTH_RECORD_URL, 'other'],
+    [METHODS.PROVIDER_HEALTH_RECORD_FILE, 'other']
+  ])('classes %s as %s', (method, type) => {
+    expect(getSourceType(makeSource({ method }))).toBe(type);
+  });
+
+  it('classes advance directive search and created POLSTs as care planning', () => {
+    expect(getSourceType(adSearchSource)).toBe('care-planning');
+    expect(getSourceType(polstSource)).toBe('care-planning');
+  });
+
+  it('classes patient-authored forms as personal notes', () => {
+    expect(getSourceType(storySource)).toBe('personal-notes');
+    expect(
+      getSourceType(
+        makeSource({ category: CATEGORIES.ABOUT_ME, method: METHODS.PATIENT_DEMOGRAPHICS })
+      )
+    ).toBe('personal-notes');
+    expect(
+      getSourceType(
+        makeSource({
+          category: CATEGORIES.OCCUPATIONAL_DATA_FOR_HEALTH,
+          method: METHODS.OCCUPATIONAL_DATA_FOR_HEALTH_FORM
+        })
+      )
+    ).toBe('personal-notes');
+  });
+
+  it('does not count a created POLST as personal notes', () => {
+    expect(hasSourceType([polstSource], 'personal-notes')).toBe(false);
+  });
+});
+
+describe('summarizeSources', () => {
+  it('describes having no sources', () => {
+    expect(summarizeSources([])).toBe("You haven't connected any sources yet");
+  });
+
+  it('describes a single provider', () => {
+    expect(summarizeSources([providerSource])).toBe('1 healthcare provider');
+  });
+
+  it('lists one of each type in order', () => {
+    expect(
+      summarizeSources([storySource, urlSource, polstSource, insuranceSource, providerSource])
+    ).toBe(
+      '1 healthcare provider, 1 insurance plan, your care planning documents, your personal health notes, and 1 other import'
+    );
+  });
+
+  it('counts several providers and pluralizes', () => {
+    const second = makeSource({ source: 'https://b.example', sourceName: 'Bayside Clinic' });
+    expect(summarizeSources([providerSource, second, storySource])).toBe(
+      '2 healthcare providers and your personal health notes'
+    );
+  });
+
+  it('counts a provider imported in more than one way once', () => {
+    const sameNameViaTefca = makeSource({ method: METHODS.PROVIDER_HEALTH_RECORD_TEFCA });
+    expect(summarizeSources([providerSource, sameNameViaTefca])).toBe('1 healthcare provider');
+  });
+
+  it('mentions personal notes once however many forms were filled in', () => {
+    const body = makeSource({
+      category: CATEGORIES.PATIENT_STORY,
+      method: METHODS.PATIENT_BODY_CONCERNS_FORM,
+      sourceName: 'My Body'
+    });
+    expect(summarizeSources([storySource, body])).toBe('your personal health notes');
+  });
+});
+
+describe('summary state', () => {
+  it('treats a summary without an expiration as active', () => {
+    const shl = makeShl();
+    expect(getShlExpiryStatus(shl, NOW)).toBe('none');
+    expect(isActiveShl(shl, NOW)).toBe(true);
+  });
+
+  it('treats a summary expiring far in the future as active', () => {
+    const shl = makeShl({ exp: expIn(60) });
+    expect(getShlExpiryStatus(shl, NOW)).toBe('active');
+    expect(isActiveShl(shl, NOW)).toBe(true);
+  });
+
+  it('treats a summary expiring within the window as expiring but active', () => {
+    const shl = makeShl({ exp: expIn(EXPIRING_SOON_DAYS) });
+    expect(getShlExpiryStatus(shl, NOW)).toBe('expiring');
+    expect(isActiveShl(shl, NOW)).toBe(true);
+  });
+
+  it('treats a summary past its expiration as expired and inactive', () => {
+    const shl = makeShl({ exp: expIn(-1) });
+    expect(getShlExpiryStatus(shl, NOW)).toBe('expired');
+    expect(isActiveShl(shl, NOW)).toBe(false);
+  });
+
+  it('treats a summary the server reports as inactive as inactive', () => {
+    expect(isActiveShl(makeShl({ active: false }), NOW)).toBe(false);
+  });
+
+  it('falls back to a numbered label', () => {
+    expect(getShlLabel(makeShl({ label: 'For Dr. Lee' }), 0)).toBe('For Dr. Lee');
+    expect(getShlLabel(makeShl(), 2)).toBe('Summary 3');
+  });
+});
+
+describe('getRecentShls', () => {
+  it('orders by the newest file added, newest first', () => {
+    const older = makeShl({ id: 'a', files: [{ contentType: 'x', contentHash: '1', added: '2026-01-01T00:00:00Z' }] });
+    const newer = makeShl({
+      id: 'b',
+      files: [
+        { contentType: 'x', contentHash: '2', added: '2025-12-01T00:00:00Z' },
+        { contentType: 'x', contentHash: '3', added: '2026-03-01T00:00:00Z' }
+      ]
+    });
+    const result = getRecentShls([older, newer], 3);
+    expect(result.map((r) => r.shl.id)).toEqual(['b', 'a']);
+    expect(result.map((r) => r.index)).toEqual([1, 0]);
+  });
+
+  it('puts summaries without file dates after dated ones, later entries first', () => {
+    const undatedFirst = makeShl({ id: 'a' });
+    const dated = makeShl({ id: 'b', files: [{ contentType: 'x', contentHash: '1', added: '2026-01-01T00:00:00Z' }] });
+    const undatedLast = makeShl({ id: 'c' });
+    expect(getRecentShls([undatedFirst, dated, undatedLast], 3).map((r) => r.shl.id)).toEqual([
+      'b',
+      'c',
+      'a'
+    ]);
+  });
+
+  it('returns at most the requested number', () => {
+    const shls = [makeShl({ id: 'a' }), makeShl({ id: 'b' }), makeShl({ id: 'c' }), makeShl({ id: 'd' })];
+    expect(getRecentShls(shls, 3).map((r) => r.shl.id)).toEqual(['d', 'c', 'b']);
+  });
+});
+
+describe('buildDashboardNotices: summaries', () => {
+  // Sources are present so that only summary notes (and no setup hints) are in play
+  const setUpSources = [providerSource, storySource];
+
+  it('notes a summary that expires soon', () => {
+    const shl = makeShl({ label: 'For Dr. Lee', exp: expIn(3) });
+    const [notice] = notices({ shls: [shl], sources: setUpSources });
+    const expected = daysFromNow(3).toLocaleDateString(undefined, { dateStyle: 'medium' });
+    expect(notice).toMatchObject({
+      id: `shl-expiring:shl-1:${shl.exp}`,
+      kind: 'status',
+      color: 'warning',
+      message: `“For Dr. Lee” expires on ${expected}.`,
+      action: { label: 'Manage', href: '/view/shl-1' }
+    });
+  });
+
+  it('notes a summary that expired recently', () => {
+    const shl = makeShl({ exp: expIn(-5) });
+    expect(ids(notices({ shls: [shl], sources: setUpSources }))).toEqual([
+      `shl-expired:shl-1:${shl.exp}`
+    ]);
+  });
+
+  it('says nothing about a summary that expired long ago', () => {
+    const shl = makeShl({ exp: expIn(-(RECENTLY_EXPIRED_DAYS + 1)) });
+    expect(notices({ shls: [shl], sources: setUpSources })).toEqual([]);
+  });
+
+  it('says nothing about a summary expiring far in the future or not at all', () => {
+    const shls = [makeShl({ id: 'a', exp: expIn(EXPIRING_SOON_DAYS + 1) }), makeShl({ id: 'b' })];
+    expect(notices({ shls, sources: setUpSources })).toEqual([]);
+  });
+
+  it('says nothing about a summary the server reports as inactive', () => {
+    const shl = makeShl({ exp: expIn(3), active: false });
+    expect(notices({ shls: [shl], sources: setUpSources })).toEqual([]);
+  });
+
+  it('uses the numbered label for an unlabeled summary', () => {
+    const shls = [makeShl({ id: 'a' }), makeShl({ id: 'b', exp: expIn(2) })];
+    expect(notices({ shls, sources: setUpSources })[0].message).toMatch(/^“Summary 2” expires on/);
+  });
+
+  it('shows a dismissed note again once the expiration changes', () => {
+    const shl = makeShl({ exp: expIn(3) });
+    const dismissed = [`shl-expiring:shl-1:${shl.exp}`];
+    expect(notices({ shls: [shl], sources: setUpSources, dismissed })).toEqual([]);
+
+    const extended = { ...shl, exp: expIn(5) };
+    expect(ids(notices({ shls: [extended], sources: setUpSources, dismissed }))).toEqual([
+      `shl-expiring:shl-1:${extended.exp}`
+    ]);
+  });
+});
+
+describe('buildDashboardNotices: out-of-date records', () => {
+  const shls = [makeShl()];
+
+  it('notes provider records older than the threshold', () => {
+    const lastUpdated = daysFromNow(-(STALE_SOURCE_DAYS + 1)).toISOString();
+    const stale = makeSource({ lastUpdated });
+    const [notice] = notices({ shls, sources: [stale, storySource] });
+    const month = new Date(lastUpdated).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    expect(notice).toMatchObject({
+      id: `stale-source:${stale.source}:${lastUpdated}`,
+      kind: 'status',
+      color: 'info',
+      message: `Your records from Danville Medical Center were last updated ${month} and may be out of date.`,
+      action: { label: 'Review', href: ALL_LINKS.forms![METHODS.PROVIDER_HEALTH_RECORD_SOF] }
+    });
+  });
+
+  it('says nothing about recently updated provider records', () => {
+    expect(notices({ shls, sources: [providerSource, storySource] })).toEqual([]);
+  });
+
+  it('notes stale insurance data with a link to the insurance form', () => {
+    const stale = { ...insuranceSource, lastUpdated: daysFromNow(-200).toISOString() };
+    const result = notices({ shls, sources: [providerSource, storySource, stale] });
+    expect(result[0].action?.href).toBe(ALL_LINKS.forms![METHODS.PROVIDER_HEALTH_RECORD_CARINBB]);
+  });
+
+  it('links a provider found by search to the provider form', () => {
+    const stale = makeSource({
+      method: METHODS.PROVIDER_HEALTH_RECORD_SOF_SEARCH,
+      lastUpdated: daysFromNow(-200).toISOString()
+    });
+    expect(notices({ shls, sources: [stale, storySource] })[0].action?.href).toBe(ALL_LINKS.provider);
+  });
+
+  it('shows the note without an action when no form for the source is available', () => {
+    const stale = makeSource({
+      method: METHODS.PROVIDER_HEALTH_RECORD_TEFCA,
+      lastUpdated: daysFromNow(-200).toISOString()
+    });
+    const [notice] = notices({ shls, sources: [stale, storySource], links: { story: ALL_LINKS.story } });
+    expect(notice.id).toMatch(/^stale-source:/);
+    expect(notice.action).toBeUndefined();
+  });
+
+  it('never marks patient-authored data or other imports as out of date', () => {
+    const old = daysFromNow(-400).toISOString();
+    const sources = [
+      providerSource,
+      { ...storySource, lastUpdated: old },
+      { ...polstSource, lastUpdated: old },
+      { ...urlSource, lastUpdated: old }
+    ];
+    expect(notices({ shls, sources })).toEqual([]);
+  });
+
+  it('ignores a source without a usable last-updated time', () => {
+    const sources = [
+      makeSource({ lastUpdated: undefined }),
+      makeSource({ source: 'b', lastUpdated: 'not a date' }),
+      storySource
+    ];
+    expect(notices({ shls, sources })).toEqual([]);
+  });
+
+  it('shows a dismissed note again after the source is re-imported', () => {
+    const oldTime = daysFromNow(-200).toISOString();
+    const stale = makeSource({ lastUpdated: oldTime });
+    const dismissed = [`stale-source:${stale.source}:${oldTime}`];
+    expect(notices({ shls, sources: [stale, storySource], dismissed })).toEqual([]);
+
+    // Still stale, but imported again since the note was dismissed
+    const newerTime = daysFromNow(-150).toISOString();
+    expect(
+      ids(notices({ shls, sources: [{ ...stale, lastUpdated: newerTime }, storySource], dismissed }))
+    ).toEqual([`stale-source:${stale.source}:${newerTime}`]);
+  });
+});
+
+describe('buildDashboardNotices: hints', () => {
+  it('suggests every setup step to a new user', () => {
+    expect(ids(notices({}))).toEqual(['hint:add-provider', 'hint:health-story']);
+  });
+
+  it('suggests a first summary once there is data but no summary', () => {
+    expect(ids(notices({ sources: [providerSource, storySource] }))).toEqual(['hint:first-summary']);
+  });
+
+  it('stops suggesting a first summary once one exists', () => {
+    expect(notices({ shls: [makeShl()], sources: [providerSource, storySource] })).toEqual([]);
+  });
+
+  it('still suggests provider data when only insurance data was imported', () => {
+    expect(ids(notices({ shls: [makeShl()], sources: [insuranceSource, storySource] }))).toEqual([
+      'hint:add-provider'
+    ]);
+  });
+
+  it('still suggests personal notes when the only patient-made data is a POLST', () => {
+    expect(ids(notices({ shls: [makeShl()], sources: [providerSource, polstSource] }))).toEqual([
+      'hint:health-story'
+    ]);
+  });
+
+  it('leaves out hints whose target is not available', () => {
+    expect(notices({ links: {} })).toEqual([]);
+    expect(ids(notices({ sources: [providerSource, storySource], links: { provider: ALL_LINKS.provider } }))).toEqual(
+      []
+    );
+  });
+
+  it('links each hint to its target', () => {
+    const result = notices({});
+    expect(result.find((n) => n.id === 'hint:add-provider')?.action?.href).toBe(ALL_LINKS.provider);
+    expect(result.find((n) => n.id === 'hint:health-story')?.action?.href).toBe(ALL_LINKS.story);
+    expect(
+      notices({ sources: [providerSource, storySource] }).find((n) => n.id === 'hint:first-summary')
+        ?.action?.href
+    ).toBe(ALL_LINKS.share);
+  });
+
+  it('leaves out dismissed hints', () => {
+    expect(ids(notices({ dismissed: ['hint:add-provider'] }))).toEqual(['hint:health-story']);
+  });
+
+  it('puts status notes before hints', () => {
+    const result = notices({ shls: [], sources: [{ ...insuranceSource, lastUpdated: daysFromNow(-200).toISOString() }] });
+    expect(result.map((n) => n.kind)).toEqual(['status', 'hint', 'hint', 'hint']);
+  });
+});

@@ -1,0 +1,267 @@
+/**
+ * Pure logic behind the dashboard page: the greeting, how imported sources are grouped and
+ * described, the state of the user's summaries, and the status notes and hints shown to the
+ * user. Kept free of stores and components so the rules can be tested on their own.
+ */
+import { METHODS } from '$lib/config/tags';
+import { isPatientCollection, isProviderCollection } from '$lib/utils/resourceCollectionUtils';
+import type { SHLAdminParams } from '$lib/utils/types';
+
+// A summary is "expiring soon" when it expires within this many days
+export const EXPIRING_SOON_DAYS = 7;
+// An expired summary gets a status note only for this many days after it expired
+export const RECENTLY_EXPIRED_DAYS = 30;
+// Records from a provider are flagged as possibly out of date after this many days
+export const STALE_SOURCE_DAYS = 90;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// One imported dataset, as described by ResourceCollection.getTags() plus the time it was last
+// imported (the dataset Patient's meta.lastUpdated)
+export interface SourceInfo {
+  category: string;
+  method: string;
+  source: string;
+  sourceName: string;
+  lastUpdated?: string;
+}
+
+export type SourceType = 'provider' | 'insurance' | 'care-planning' | 'personal-notes' | 'other';
+
+export interface DashboardNotice {
+  id: string;
+  kind: 'status' | 'hint';
+  color: 'warning' | 'info' | 'secondary' | 'primary';
+  icon: string;
+  message: string;
+  action?: { label: string; href: string };
+}
+
+// Links the notices can point to. A notice whose target isn't available in this instance's
+// configuration is left out (hints) or shown without an action (status notes).
+export interface DashboardLinks {
+  // The "add data from your healthcare provider" form
+  provider?: string;
+  // The Personal Health Notes section of the Add Data page
+  story?: string;
+  // The page for creating a new summary
+  share?: string;
+  // Import forms available in this instance, by method
+  forms?: Record<string, string>;
+}
+
+export function getGreeting(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+const PROVIDER_METHODS: string[] = [
+  METHODS.PROVIDER_HEALTH_RECORD_SOF,
+  METHODS.PROVIDER_HEALTH_RECORD_SOF_SEARCH,
+  METHODS.PROVIDER_HEALTH_RECORD_TEFCA
+];
+const INSURANCE_METHODS: string[] = [METHODS.PROVIDER_HEALTH_RECORD_CARINBB];
+const CARE_PLANNING_METHODS: string[] = [
+  METHODS.ADVANCE_DIRECTIVES_SEARCH,
+  METHODS.ADVANCE_DIRECTIVES_CREATE_POLST
+];
+
+// Groups a source by what it means to the user. Checked in order, so a created POLST counts as
+// a care planning document rather than as personal health notes.
+export function getSourceType(source: SourceInfo): SourceType {
+  if (PROVIDER_METHODS.includes(source.method)) return 'provider';
+  if (INSURANCE_METHODS.includes(source.method)) return 'insurance';
+  if (CARE_PLANNING_METHODS.includes(source.method)) return 'care-planning';
+  if (isPatientCollection(source)) return 'personal-notes';
+  return 'other';
+}
+
+export function hasSourceType(sources: SourceInfo[], type: SourceType): boolean {
+  return sources.some((source) => getSourceType(source) === type);
+}
+
+function countDistinctNames(sources: SourceInfo[], type: SourceType): number {
+  return new Set(
+    sources.filter((source) => getSourceType(source) === type).map((source) => source.sourceName)
+  ).size;
+}
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+// A one-line description of what kinds of sources the user has connected, such as
+// "2 healthcare providers, 1 insurance plan, and your personal health notes"
+export function summarizeSources(sources: SourceInfo[]): string {
+  if (sources.length === 0) {
+    return "You haven't connected any sources yet";
+  }
+  const parts: string[] = [];
+  const providers = countDistinctNames(sources, 'provider');
+  if (providers) parts.push(plural(providers, 'healthcare provider'));
+  const insurance = countDistinctNames(sources, 'insurance');
+  if (insurance) parts.push(plural(insurance, 'insurance plan'));
+  if (hasSourceType(sources, 'care-planning')) parts.push('your care planning documents');
+  if (hasSourceType(sources, 'personal-notes')) parts.push('your personal health notes');
+  const other = countDistinctNames(sources, 'other');
+  if (other) parts.push(plural(other, 'other import'));
+  // The dashboard copy is in English, so the list is joined in English too
+  return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(parts);
+}
+
+export type ShlExpiryStatus = 'none' | 'active' | 'expiring' | 'expired';
+
+export function getShlExpiryStatus(shl: SHLAdminParams, now: Date): ShlExpiryStatus {
+  if (typeof shl.exp !== 'number') return 'none';
+  const msLeft = shl.exp * 1000 - now.getTime();
+  if (msLeft <= 0) return 'expired';
+  if (msLeft <= EXPIRING_SOON_DAYS * DAY_MS) return 'expiring';
+  return 'active';
+}
+
+// Whether a summary can still be opened. Links deactivated on the server are only known here
+// if the list reports `active: false`; otherwise this relies on the expiration date.
+export function isActiveShl(shl: SHLAdminParams, now: Date): boolean {
+  return shl.active !== false && getShlExpiryStatus(shl, now) !== 'expired';
+}
+
+// The label shown for a summary. `index` is its position in the user's list of summaries.
+export function getShlLabel(shl: SHLAdminParams, index: number): string {
+  return shl.label || `Summary ${index + 1}`;
+}
+
+function latestFileTime(shl: SHLAdminParams): number {
+  const times = (shl.files ?? [])
+    .map((file) => (file.added ? new Date(file.added).getTime() : NaN))
+    .filter((time) => !isNaN(time));
+  return times.length ? Math.max(...times) : NaN;
+}
+
+// The user's most recent summaries, newest first, each with its position in the full list.
+// Summaries have no creation date, so this goes by the newest file added to each one and,
+// where that is missing, treats later entries in the list as newer.
+export function getRecentShls(
+  shls: SHLAdminParams[],
+  count: number
+): Array<{ shl: SHLAdminParams; index: number }> {
+  return shls
+    .map((shl, index) => ({ shl, index, time: latestFileTime(shl) }))
+    .sort((a, b) => {
+      const aHasTime = !isNaN(a.time);
+      const bHasTime = !isNaN(b.time);
+      if (aHasTime && bHasTime && a.time !== b.time) return b.time - a.time;
+      if (aHasTime !== bHasTime) return aHasTime ? -1 : 1;
+      return b.index - a.index;
+    })
+    .slice(0, count)
+    .map(({ shl, index }) => ({ shl, index }));
+}
+
+function formatDay(date: Date): string {
+  return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
+function formatMonth(date: Date): string {
+  return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+function getReviewHref(source: SourceInfo, links: DashboardLinks): string | undefined {
+  return (
+    links.forms?.[source.method] ??
+    (getSourceType(source) === 'provider' ? links.provider : undefined)
+  );
+}
+
+export function buildDashboardNotices(input: {
+  now: Date;
+  shls: SHLAdminParams[];
+  sources: SourceInfo[];
+  links: DashboardLinks;
+  dismissed: Set<string>;
+}): DashboardNotice[] {
+  const { now, shls, sources, links, dismissed } = input;
+  const notices: DashboardNotice[] = [];
+
+  // Status notes: summaries expiring soon or recently expired
+  shls.forEach((shl, index) => {
+    if (shl.active === false) return;
+    const status = getShlExpiryStatus(shl, now);
+    const label = getShlLabel(shl, index);
+    const expiresAt = new Date((shl.exp ?? 0) * 1000);
+    const action = { label: 'Manage', href: `/view/${shl.id}` };
+    if (status === 'expiring') {
+      notices.push({
+        id: `shl-expiring:${shl.id}:${shl.exp}`,
+        kind: 'status',
+        color: 'warning',
+        icon: 'hourglass-split',
+        message: `“${label}” expires on ${formatDay(expiresAt)}.`,
+        action
+      });
+    } else if (
+      status === 'expired' &&
+      now.getTime() - expiresAt.getTime() <= RECENTLY_EXPIRED_DAYS * DAY_MS
+    ) {
+      notices.push({
+        id: `shl-expired:${shl.id}:${shl.exp}`,
+        kind: 'status',
+        color: 'secondary',
+        icon: 'calendar-x',
+        message: `“${label}” expired on ${formatDay(expiresAt)}.`,
+        action
+      });
+    }
+  });
+
+  // Status notes: records from providers that haven't been updated in a while
+  for (const source of sources) {
+    if (!isProviderCollection(source) || !source.lastUpdated) continue;
+    const lastUpdated = new Date(source.lastUpdated);
+    if (isNaN(lastUpdated.getTime())) continue;
+    if (now.getTime() - lastUpdated.getTime() <= STALE_SOURCE_DAYS * DAY_MS) continue;
+    const href = getReviewHref(source, links);
+    notices.push({
+      id: `stale-source:${source.source}:${source.lastUpdated}`,
+      kind: 'status',
+      color: 'info',
+      icon: 'clock-history',
+      message: `Your records from ${source.sourceName} were last updated ${formatMonth(lastUpdated)} and may be out of date.`,
+      ...(href ? { action: { label: 'Review', href } } : {})
+    });
+  }
+
+  // Hints for steps the user hasn't taken yet
+  if (links.provider && !hasSourceType(sources, 'provider')) {
+    notices.push({
+      id: 'hint:add-provider',
+      kind: 'hint',
+      color: 'primary',
+      icon: 'lightbulb',
+      message: 'Bring in your records by connecting to your healthcare provider.',
+      action: { label: 'Add provider data', href: links.provider }
+    });
+  }
+  if (links.share && shls.length === 0 && sources.length > 0) {
+    notices.push({
+      id: 'hint:first-summary',
+      kind: 'hint',
+      color: 'primary',
+      icon: 'lightbulb',
+      message: 'Ready to share? Create your first shareable health summary.',
+      action: { label: 'Create a summary', href: links.share }
+    });
+  }
+  if (links.story && !hasSourceType(sources, 'personal-notes')) {
+    notices.push({
+      id: 'hint:health-story',
+      kind: 'hint',
+      color: 'primary',
+      icon: 'lightbulb',
+      message: 'Add your own notes about your history, goals, and care needs.',
+      action: { label: 'Tell your health story', href: links.story }
+    });
+  }
+
+  return notices.filter((notice) => !dismissed.has(notice.id));
+}
