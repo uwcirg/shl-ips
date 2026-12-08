@@ -1,1 +1,12 @@
 $box-shadow: 0 .25rem .5rem rgba(0,0,0, .15);
+
+// Extra utilities, merged into Bootstrap's own by its utilities API
+$utilities: (
+  // .min-w-0: lets a flex item shrink below its content's width, so long text inside it can
+  // truncate (.text-truncate) or wrap instead of overflowing its container
+  "min-width": (
+    property: min-width,
+    class: min-w,
+    values: (0: 0)
+  )
+);

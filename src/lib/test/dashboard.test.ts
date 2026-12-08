@@ -6,15 +6,17 @@ import {
   RECENTLY_EXPIRED_DAYS,
   STALE_SOURCE_DAYS,
   buildDashboardNotices,
+  describeImport,
   getDashboardLinks,
   getGreeting,
+  getImportFormHref,
+  getRecentImports,
   getRecentShls,
   getShlExpiryStatus,
   getShlLabel,
   getSourceType,
   hasSourceType,
   isActiveShl,
-  summarizeSources,
   type DashboardLinks,
   type SourceInfo
 } from '$lib/utils/dashboard';
@@ -166,42 +168,71 @@ describe('getSourceType', () => {
   });
 });
 
-describe('summarizeSources', () => {
-  it('describes having no sources', () => {
-    expect(summarizeSources([])).toBe("You haven't connected any sources yet");
+describe('getRecentImports', () => {
+  const older = makeSource({
+    source: 'https://bayside.example',
+    sourceName: 'Bayside Clinic',
+    lastUpdated: daysFromNow(-40).toISOString()
+  });
+  const newest = { ...insuranceSource, lastUpdated: daysFromNow(-1).toISOString() };
+
+  it('lists the newest imports first, up to the number asked for', () => {
+    expect(getRecentImports([older, providerSource, newest], 2)).toEqual([newest, providerSource]);
   });
 
-  it('describes a single provider', () => {
-    expect(summarizeSources([providerSource])).toBe('1 healthcare provider');
+  it("leaves out data the user wrote themselves", () => {
+    const recentStory = { ...storySource, lastUpdated: daysFromNow(0).toISOString() };
+    const recentPolst = { ...polstSource, lastUpdated: daysFromNow(0).toISOString() };
+    expect(getRecentImports([recentStory, recentPolst, providerSource, urlSource, adSearchSource], 3)).toEqual([
+      providerSource,
+      urlSource,
+      adSearchSource
+    ]);
   });
 
-  it('lists one of each type in order', () => {
-    expect(
-      summarizeSources([storySource, urlSource, polstSource, insuranceSource, providerSource])
-    ).toBe(
-      '1 healthcare provider, 1 insurance plan, your care planning documents, your personal health notes, and 1 other import'
+  it('puts imports without a known date last', () => {
+    const undated = makeSource({ source: 'https://undated.example', lastUpdated: undefined });
+    const badDate = makeSource({ source: 'https://bad.example', lastUpdated: 'not a date' });
+    expect(getRecentImports([undated, badDate, older], 3)).toEqual([older, undated, badDate]);
+  });
+
+  it('keeps extra fields given with each source', () => {
+    const withExtra = { ...providerSource, extra: 1 };
+    expect(getRecentImports([withExtra], 1)[0].extra).toBe(1);
+  });
+});
+
+describe('describeImport', () => {
+  it('gives the import date and number of records', () => {
+    const date = daysFromNow(-10);
+    const day = date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+    expect(describeImport(date.toISOString(), 42)).toBe(`${day} · 42 records`);
+  });
+
+  it('says "record" for one record', () => {
+    expect(describeImport(undefined, 1)).toBe('1 record');
+  });
+
+  it('gives just the number of records without a known date', () => {
+    expect(describeImport(undefined, 0)).toBe('0 records');
+    expect(describeImport('not a date', 3)).toBe('3 records');
+  });
+});
+
+describe('getImportFormHref', () => {
+  it("links to the form for the dataset's method", () => {
+    expect(getImportFormHref(insuranceSource, ALL_LINKS)).toBe(
+      ALL_LINKS.forms![METHODS.PROVIDER_HEALTH_RECORD_CARINBB]
     );
   });
 
-  it('counts several providers and pluralizes', () => {
-    const second = makeSource({ source: 'https://b.example', sourceName: 'Bayside Clinic' });
-    expect(summarizeSources([providerSource, second, storySource])).toBe(
-      '2 healthcare providers and your personal health notes'
-    );
+  it('falls back to the provider form for provider imports', () => {
+    const search = makeSource({ method: METHODS.PROVIDER_HEALTH_RECORD_SOF_SEARCH });
+    expect(getImportFormHref(search, ALL_LINKS)).toBe(ALL_LINKS.provider);
   });
 
-  it('counts a provider imported in more than one way once', () => {
-    const sameNameViaTefca = makeSource({ method: METHODS.PROVIDER_HEALTH_RECORD_TEFCA });
-    expect(summarizeSources([providerSource, sameNameViaTefca])).toBe('1 healthcare provider');
-  });
-
-  it('mentions personal notes once however many forms were filled in', () => {
-    const body = makeSource({
-      category: CATEGORIES.PATIENT_STORY,
-      method: METHODS.PATIENT_BODY_CONCERNS_FORM,
-      sourceName: 'My Body'
-    });
-    expect(summarizeSources([storySource, body])).toBe('your personal health notes');
+  it('gives nothing when there is no form for it', () => {
+    expect(getImportFormHref(urlSource, ALL_LINKS)).toBeUndefined();
   });
 });
 

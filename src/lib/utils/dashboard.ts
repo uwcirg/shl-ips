@@ -126,33 +126,31 @@ export function hasSourceType(sources: SourceInfo[], type: SourceType): boolean 
   return sources.some((source) => getSourceType(source) === type);
 }
 
-function countDistinctNames(sources: SourceInfo[], type: SourceType): number {
-  return new Set(
-    sources.filter((source) => getSourceType(source) === type).map((source) => source.sourceName)
-  ).size;
-}
-
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
-// A one-line description of what kinds of sources the user has connected, such as
-// "2 healthcare providers, 1 insurance plan, and your personal health notes"
-export function summarizeSources(sources: SourceInfo[]): string {
-  if (sources.length === 0) {
-    return "You haven't connected any sources yet";
-  }
-  const parts: string[] = [];
-  const providers = countDistinctNames(sources, 'provider');
-  if (providers) parts.push(plural(providers, 'healthcare provider'));
-  const insurance = countDistinctNames(sources, 'insurance');
-  if (insurance) parts.push(plural(insurance, 'insurance plan'));
-  if (hasSourceType(sources, 'care-planning')) parts.push('your care planning documents');
-  if (hasSourceType(sources, 'personal-notes')) parts.push('your personal health notes');
-  const other = countDistinctNames(sources, 'other');
-  if (other) parts.push(plural(other, 'other import'));
-  // The dashboard copy is in English, so the list is joined in English too
-  return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(parts);
+// When a dataset was imported, in ms; 0 (sorting last) when that isn't known
+function importTime(source: SourceInfo): number {
+  const time = source.lastUpdated ? new Date(source.lastUpdated).getTime() : NaN;
+  return isNaN(time) ? 0 : time;
+}
+
+// The datasets the user imported most recently, newest first. Only imports count: data the
+// user wrote themselves (personal notes, created POLSTs) is left out.
+export function getRecentImports<T extends SourceInfo>(sources: T[], count: number): T[] {
+  return sources
+    .filter((source) => !isPatientCollection(source))
+    .sort((a, b) => importTime(b) - importTime(a))
+    .slice(0, count);
+}
+
+// A one-line description of an imported dataset, such as "Imported Jun 5, 2026 · 42 records"
+export function describeImport(lastUpdated: string | undefined, recordCount: number): string {
+  const records = plural(recordCount, 'record');
+  const date = lastUpdated ? new Date(lastUpdated) : undefined;
+  if (!date || isNaN(date.getTime())) return records;
+  return `${formatDay(date)} · ${records}`;
 }
 
 export type ShlExpiryStatus = 'none' | 'active' | 'expiring' | 'expired';
@@ -211,7 +209,8 @@ function formatMonth(date: Date): string {
   return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
 
-function getReviewHref(source: SourceInfo, links: DashboardLinks): string | undefined {
+// The form for importing a dataset again from where it came from, if this instance offers one
+export function getImportFormHref(source: SourceInfo, links: DashboardLinks): string | undefined {
   return (
     links.forms?.[source.method] ??
     (getSourceType(source) === 'provider' ? links.provider : undefined)
@@ -265,7 +264,7 @@ export function buildDashboardNotices(input: {
     const lastUpdated = new Date(source.lastUpdated);
     if (isNaN(lastUpdated.getTime())) continue;
     if (now.getTime() - lastUpdated.getTime() <= STALE_SOURCE_DAYS * DAY_MS) continue;
-    const href = getReviewHref(source, links);
+    const href = getImportFormHref(source, links);
     notices.push({
       id: `stale-source:${source.source}:${source.lastUpdated}`,
       kind: 'status',

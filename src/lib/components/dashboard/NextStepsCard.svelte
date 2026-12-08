@@ -27,7 +27,7 @@
     },
     links.insurance && {
       href: links.insurance,
-      icon: 'shield-plus',
+      icon: 'umbrella',
       title: 'Add data from your insurance provider',
       description: hasInsurance
         ? 'Add or update coverage information from your health plan.'

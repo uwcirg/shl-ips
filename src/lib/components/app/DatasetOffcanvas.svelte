@@ -8,9 +8,12 @@
   import DatasetStatusLoader from '$lib/components/app/DatasetStatusLoader.svelte';
   import FHIRResourceList from '$lib/components/app/FHIRResourceList.svelte';
   import FHIRDataService from '$lib/utils/FHIRDataService';
+  import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
 
   export let dataset: { status: any, collection: ResourceCollection };
   export let isOpen = false;
+  // Where to explore just this dataset's records; gives an "Explore this import" button at the top
+  export let exploreHref: string | undefined = undefined;
 
   const fhirDataService: FHIRDataService = getContext('fhirDataService');
   let userResources = fhirDataService.userResources;
@@ -21,15 +24,25 @@
   
   let ocDataset: any;
 
+  // Kept up to date as the user's data changes, e.g. when the dataset is re-imported
   $: if (dataset && $userResources) {
     let { category, method, source } = dataset.collection.getTags();
     ocDataset = $userResources?.[category]?.[method]?.[source];
     if (ocDataset) {
-      showDataset(ocDataset.collection);
+      describeDataset(ocDataset.collection);
     }
   }
-  
-  function showDataset(collection: ResourceCollection) {
+  // Opens when given a dataset (again, even the same one), but not when the user's data changes:
+  // that would reopen it after the user closed it, as other datasets load in the background
+  $: open(dataset);
+
+  function open(_dataset: typeof dataset) {
+    if (_dataset && ocDataset) {
+      isOpen = true;
+    }
+  }
+
+  function describeDataset(collection: ResourceCollection) {
     let { method, sourceName } = collection.getTags();
     let methodName = METHOD_NAMES[method]?.name;
   
@@ -37,7 +50,6 @@
     let methodString = methodName ? ` (${methodName})` : "";
     name = `${sourceString}${methodString}`;
     date = new Date((get(collection.patient)).meta.lastUpdated).toLocaleString(undefined, {dateStyle: "medium"});
-    isOpen = true;
   }
   
   function toggle() {
@@ -54,8 +66,22 @@
   title={name}
   style="display: flex; overflow-y:hidden; height: 100dvh; max-width: calc(2 * var(--bs-offcanvas-width)); width: 80dvw; min-width: var(--bs-offcanvas-width);"
 >
+  <!-- A column: the records list takes the height the rows around it leave -->
+  <div class="d-flex flex-column h-100">
+  {#if exploreHref}
+    <div class="mb-3 flex-shrink-0">
+      <DashboardActionButton
+        href={exploreHref}
+        on:click={() => (isOpen = false)}
+        icon="search"
+        title="Explore this import"
+        description="Search, filter, and see trends from these records on your health data page."
+      />
+    </div>
+  {/if}
   <div class="
       d-flex
+      flex-shrink-0
       justify-content-between
       align-items-center
       flex-nowrap
@@ -102,7 +128,7 @@
       </Button>
     </div>
   </div>
-  <div class="d-flex w-100" style="height: calc(100% - 100px);">
+  <div class="d-flex w-100 flex-grow-1 overflow-hidden">
     <Col class="d-flex pe-0 h-100 w-100" style="overflow: auto">
       {#if ocDataset && isOpen} <!-- Page freezes without this check -->
         <DatasetStatusLoader status={ocDataset.status} size="md">
@@ -120,7 +146,7 @@
       {/if}
     </Col>
   </div>
-  <Row class="d-flex pe-0" style="height: 50px">
+  <Row class="d-flex pe-0 flex-shrink-0" style="height: 50px">
     <Col class="d-flex justify-content-start align-items-end" style="padding-top: 1rem">
       <slot name="action-button-start" />
     </Col>
@@ -128,4 +154,5 @@
       <slot name="action-button-end" />
     </Col>
   </Row>
+  </div>
 </Offcanvas>
