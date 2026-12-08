@@ -217,6 +217,16 @@ describe('describeImport', () => {
     expect(describeImport(undefined, 0)).toBe('0 records');
     expect(describeImport('not a date', 3)).toBe('3 records');
   });
+
+  it('gives just the date without a number of records', () => {
+    const date = daysFromNow(-10);
+    const day = date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+    expect(describeImport(date.toISOString())).toBe(day);
+  });
+
+  it('is empty with neither', () => {
+    expect(describeImport(undefined)).toBe('');
+  });
 });
 
 describe('getImportFormHref', () => {

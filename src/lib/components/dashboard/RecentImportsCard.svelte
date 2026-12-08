@@ -62,6 +62,7 @@
             {source}
             collection={source.collection}
             label={$sourceLabels.get(getDatasetKey(source)) ?? source.sourceName}
+            status={$userResources?.[source.category]?.[source.method]?.[source.source]?.status}
             on:click={() => open(source)}
           />
         {/each}

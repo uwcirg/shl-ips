@@ -145,12 +145,16 @@ export function getRecentImports<T extends SourceInfo>(sources: T[], count: numb
     .slice(0, count);
 }
 
-// A one-line description of an imported dataset, such as "Imported Jun 5, 2026 · 42 records"
-export function describeImport(lastUpdated: string | undefined, recordCount: number): string {
-  const records = plural(recordCount, 'record');
+// A one-line description of an imported dataset, such as "Jun 5, 2026 · 42 records". Leave out
+// the number of records when it isn't known (the dataset hasn't loaded in, or couldn't be) to
+// give just the date; without a known date either, this is empty.
+export function describeImport(lastUpdated: string | undefined, recordCount?: number): string {
   const date = lastUpdated ? new Date(lastUpdated) : undefined;
-  if (!date || isNaN(date.getTime())) return records;
-  return `${formatDay(date)} · ${records}`;
+  const parts = [
+    date && !isNaN(date.getTime()) ? formatDay(date) : undefined,
+    recordCount !== undefined ? plural(recordCount, 'record') : undefined
+  ];
+  return parts.filter((part) => part !== undefined).join(' · ');
 }
 
 export type ShlExpiryStatus = 'none' | 'active' | 'expiring' | 'expired';
