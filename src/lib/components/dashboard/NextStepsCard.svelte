@@ -57,7 +57,7 @@
 {#if tiles.length > 0}
   <Card>
     <CardBody>
-      <h5 class="card-title mb-3">Build your health summary</h5>
+      <h5 class="mb-3">Build your health summary</h5>
       <Row class="g-3">
         {#each tiles as tile (tile.href)}
           <Col xs="12" md="6">

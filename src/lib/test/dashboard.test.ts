@@ -7,6 +7,7 @@ import {
   STALE_SOURCE_DAYS,
   buildDashboardNotices,
   describeImport,
+  describeShlExpiry,
   getDashboardLinks,
   getGreeting,
   getImportFormHref,
@@ -281,6 +282,42 @@ describe('summary state', () => {
   });
 });
 
+describe('describeShlExpiry', () => {
+  const day = (days: number) => daysFromNow(days).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
+  it('describes a summary without an expiration', () => {
+    expect(describeShlExpiry(makeShl(), NOW)).toEqual({ status: 'none', text: 'No expiration' });
+  });
+
+  it('gives the expiration date of an active summary', () => {
+    expect(describeShlExpiry(makeShl({ exp: expIn(30) }), NOW)).toEqual({
+      status: 'active',
+      text: `Expires ${day(30)}`
+    });
+  });
+
+  it('marks a summary expiring soon', () => {
+    expect(describeShlExpiry(makeShl({ exp: expIn(EXPIRING_SOON_DAYS - 1) }), NOW)).toEqual({
+      status: 'expiring',
+      text: `Expires ${day(EXPIRING_SOON_DAYS - 1)}`
+    });
+  });
+
+  it('says when an expired summary expired', () => {
+    expect(describeShlExpiry(makeShl({ exp: expIn(-2) }), NOW)).toEqual({
+      status: 'expired',
+      text: `Expired ${day(-2)}`
+    });
+  });
+
+  it('marks a deactivated summary as inactive, whatever its expiration', () => {
+    expect(describeShlExpiry(makeShl({ active: false, exp: expIn(30) }), NOW)).toEqual({
+      status: 'inactive',
+      text: 'Inactive'
+    });
+  });
+});
+
 describe('getRecentShls', () => {
   it('orders by the newest file added, newest first', () => {
     const older = makeShl({ id: 'a', files: [{ contentType: 'x', contentHash: '1', added: '2026-01-01T00:00:00Z' }] });
@@ -515,7 +552,8 @@ describe('getDashboardLinks', () => {
       ]
     },
     manage: {},
-    share: {}
+    share: {},
+    summaries: {}
   };
 
   it('links to every configured page and form', () => {
@@ -526,6 +564,7 @@ describe('getDashboardLinks', () => {
       addData: '/data',
       story: '/data#patient-story',
       share: '/share',
+      summaries: '/summaries',
       forms: {
         [METHODS.PROVIDER_HEALTH_RECORD_SOF]: '/data/add/provider-health-record/provider-health-record-sof',
         [METHODS.PROVIDER_HEALTH_RECORD_CARINBB]: '/data/add/provider-health-record/provider-health-record-carinbb',
@@ -549,6 +588,7 @@ describe('getDashboardLinks', () => {
       addData: undefined,
       story: undefined,
       share: undefined,
+      summaries: undefined,
       forms: {}
     });
   });

@@ -79,7 +79,7 @@
 <Card class="h-100">
   <CardBody>
     <div class="d-flex align-items-baseline justify-content-between gap-2 mb-3">
-      <h5 class="card-title mb-0">Your recent imports</h5>
+      <h5 class="mb-0">Your recent imports</h5>
       {#if links.records}
         <a href={links.records} class="small flex-shrink-0">View all</a>
       {/if}

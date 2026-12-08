@@ -8,5 +8,11 @@ $utilities: (
     property: min-width,
     class: min-w,
     values: (0: 0)
+  ),
+  // .border-dashed: a dashed outline (with .border), e.g. for a placeholder where content is missing
+  "border-style": (
+    property: border-style,
+    class: border,
+    values: (dashed: dashed)
   )
 );

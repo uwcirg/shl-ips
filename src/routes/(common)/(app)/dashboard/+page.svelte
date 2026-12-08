@@ -9,6 +9,7 @@
   import DashboardGreeting from '$lib/components/dashboard/DashboardGreeting.svelte';
   import NextStepsCard from '$lib/components/dashboard/NextStepsCard.svelte';
   import RecentImportsCard from '$lib/components/dashboard/RecentImportsCard.svelte';
+  import SummariesCard from '$lib/components/dashboard/SummariesCard.svelte';
 
   const fhirDataService: FHIRDataService = getContext('fhirDataService');
   const userResources = fhirDataService.userResources;
@@ -52,6 +53,11 @@
   {#if links.records}
     <Col xs="12" lg="6">
       <RecentImportsCard {links} {sources} sourcesLoading={$firstPassLoading} />
+    </Col>
+  {/if}
+  {#if links.summaries || links.share}
+    <Col xs="12" lg="6">
+      <SummariesCard {links} />
     </Col>
   {/if}
 </Row>

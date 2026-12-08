@@ -52,6 +52,8 @@ export interface DashboardLinks {
   story?: string;
   // The page for creating a new summary
   share?: string;
+  // The page listing all of the user's summaries
+  summaries?: string;
   // Import forms available in this instance, by method
   forms?: Record<string, string>;
 }
@@ -66,6 +68,7 @@ export interface DashboardPagesConfig {
   };
   manage?: unknown;
   share?: unknown;
+  summaries?: unknown;
 }
 
 /**
@@ -91,6 +94,7 @@ export function getDashboardLinks(pages: DashboardPagesConfig, showAdvanced: boo
     // Each section's card on the Add Data page has its category as its id
     story: hasStorySection ? `/data#${CATEGORIES.PATIENT_STORY}` : undefined,
     share: pages.share ? '/share' : undefined,
+    summaries: pages.summaries ? '/summaries' : undefined,
     forms
   };
 }
@@ -171,6 +175,19 @@ export function getShlExpiryStatus(shl: SHLAdminParams, now: Date): ShlExpirySta
 // if the list reports `active: false`; otherwise this relies on the expiration date.
 export function isActiveShl(shl: SHLAdminParams, now: Date): boolean {
   return shl.active !== false && getShlExpiryStatus(shl, now) !== 'expired';
+}
+
+// A summary's state for showing it in a list: 'inactive' when the server reports it deactivated,
+// otherwise its expiry status, with a short description such as "Expires Jun 5, 2026"
+export function describeShlExpiry(
+  shl: SHLAdminParams,
+  now: Date
+): { status: ShlExpiryStatus | 'inactive'; text: string } {
+  if (shl.active === false) return { status: 'inactive', text: 'Inactive' };
+  const status = getShlExpiryStatus(shl, now);
+  if (status === 'none') return { status, text: 'No expiration' };
+  const date = formatDay(new Date((shl.exp as number) * 1000));
+  return { status, text: status === 'expired' ? `Expired ${date}` : `Expires ${date}` };
 }
 
 // The label shown for a summary. `index` is its position in the user's list of summaries.
