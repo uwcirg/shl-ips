@@ -180,7 +180,7 @@ export class AuthService implements IAuthService {
     let currentUrl = new URL(window.location.href.split('?')[0]);
     let redirectUrl = currentUrl.href;
     if (currentUrl.pathname === '/' || currentUrl.pathname === '/home') {
-      redirectUrl = INSTANCE_CONFIG.defaultRedirectURI ?? '/data';
+      redirectUrl = INSTANCE_CONFIG.defaultRedirectURI ?? '/dashboard';
     }
     const redirect = this.userManager.signinRedirect({ url_state: redirectUrl })
       .finally(() => {

@@ -52,6 +52,10 @@
         activeItem = "home";
       }
     }
+    // The dashboard is the signed-in home page, which the house tab links to
+    if ($page.url.pathname.startsWith("/dashboard")) {
+      activeItem = "home";
+    }
   }
 
   let navbarEl: HTMLElement;

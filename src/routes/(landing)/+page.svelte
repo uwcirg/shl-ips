@@ -35,9 +35,9 @@
     }
   }
 
-  function myData() {
+  function getStarted() {
     checkAuth();
-    goto('/data');
+    goto('/dashboard');
   }
 
   function mySummaries() {
@@ -119,7 +119,7 @@
     <Button
       size="lg" 
       class="bg-white border-0 text-primary w-100 text-nowrap justify-content-center"
-      on:click={() => myData()}
+      on:click={() => getStarted()}
       >Get started</Button
     >
   </Col>
