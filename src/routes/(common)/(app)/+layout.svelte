@@ -14,6 +14,7 @@
   import { invalidateAll } from '$app/navigation';
   import { buildColorMap } from '$lib/utils/colors';
   import { getFriendlySourceNames } from '$lib/utils/resourceCollectionUtils';
+  import { createUserPreferences } from '$lib/stores/userPreferences';
 
   export let data: LayoutData;
 
@@ -32,12 +33,25 @@
   }
 
   let shlStore: Writable<SHLAdminParams[]> = getContext('shlStore');
+  let shlsLoaded: Writable<boolean> = getContext('shlsLoaded');
   let shlClient: SHLClient = getContext('shlClient');
+
+  // Per-user state for signed-in pages, such as dismissed dashboard notices
+  const userPreferences = createUserPreferences();
+  setContext('userPreferences', userPreferences);
+  $: userPreferences.setUser($user?.profile.sub ?? '');
+
+  // shlsLoaded stays false if the fetch fails, so pages don't take the empty list as "no
+  // summaries"
+  async function loadUserShls() {
+    $shlStore = await shlClient.getUserShls();
+    $shlsLoaded = true;
+  }
 
   $: {
     (async () => {
       if ($user) {
-        $shlStore = await shlClient.getUserShls();
+        await loadUserShls();
       }
     })();
   }
@@ -85,7 +99,7 @@
     userChecked = true;
     if (!data.unauthenticated) {
       await fhirDataService.loadUserData();
-      $shlStore = await shlClient.getUserShls();
+      await loadUserShls();
     }
   });
 

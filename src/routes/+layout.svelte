@@ -28,6 +28,10 @@
 
   let shlStore: Writable<SHLAdminParams[]> = writable([]);
   setContext('shlStore', shlStore);
+  // Whether the user's summaries have been fetched yet: until then shlStore's empty list
+  // doesn't mean the user has no summaries
+  let shlsLoaded: Writable<boolean> = writable(false);
+  setContext('shlsLoaded', shlsLoaded);
 
   let reset: Writable<number> = writable(0);
   setContext('reset', reset);
