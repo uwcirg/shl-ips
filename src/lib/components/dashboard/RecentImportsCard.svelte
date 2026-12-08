@@ -5,10 +5,13 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import { readable, type Readable } from 'svelte/store';
-  import { Button, Card, CardBody, CardFooter } from '@sveltestrap/sveltestrap';
+  import { Button, Card, CardBody, CardFooter, Icon } from '@sveltestrap/sveltestrap';
   import DatasetOffcanvas from '$lib/components/app/DatasetOffcanvas.svelte';
+  import LoadingDots from '$lib/components/dashboard/LoadingDots.svelte';
   import RecentImportTile from '$lib/components/dashboard/RecentImportTile.svelte';
-  import { getRecentImports, type DashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
+  import { getImportFormHref, getRecentImports, type DashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
+  import { reportError } from '$lib/utils/reportError';
+  import type { ToastStore } from '$lib/stores/toast';
   import { getDatasetKey } from '$lib/utils/resourceCollectionUtils';
   import { datasetFilterHref } from '$lib/stores/resourceFilters';
   import type FHIRDataService from '$lib/utils/FHIRDataService';
@@ -28,6 +31,7 @@
 
   const fhirDataService: FHIRDataService = getContext('fhirDataService');
   const userResources = fhirDataService.userResources;
+  const toast: ToastStore = getContext('toast');
 
   $: recentImports = getRecentImports(sources, COUNT);
 
@@ -37,13 +41,38 @@
   function open(source: SourceInfo) {
     openDataset = $userResources?.[source.category]?.[source.method]?.[source.source];
   }
-  $: exploreHref = openDataset
-    ? datasetFilterHref(getDatasetKey(openDataset.collection.getTags()))
-    : undefined;
+  $: openTags = openDataset?.collection.getTags();
+  $: exploreHref = openTags ? datasetFilterHref(getDatasetKey(openTags)) : undefined;
+  // The form for importing from the same place again, if this instance offers one
+  $: updateHref = openTags ? getImportFormHref(openTags, links) : undefined;
+
+  async function deleteOpenDataset() {
+    if (!openTags) return;
+    const { category, method, source } = openTags;
+    const label = $sourceLabels.get(getDatasetKey(openTags)) ?? openTags.sourceName;
+    isOpen = false;
+    try {
+      await fhirDataService.deleteDataset(category, method, source);
+      toast.add({ message: `Successfully deleted ${label ?? `data from ${source}`}`, type: 'success' });
+    } catch (err) {
+      reportError(err);
+    }
+  }
 </script>
 
 {#if openDataset}
-  <DatasetOffcanvas bind:isOpen dataset={openDataset} {exploreHref} />
+  <DatasetOffcanvas bind:isOpen dataset={openDataset} {exploreHref}>
+    <svelte:fragment slot="action-button-start">
+      {#if updateHref}
+        <Button size="sm" outline color="secondary" href={updateHref} on:click={() => (isOpen = false)}>
+          <Icon name="arrow-repeat" /> Update
+        </Button>
+      {/if}
+    </svelte:fragment>
+    <Button slot="action-button-end" size="sm" outline color="danger" on:click={deleteOpenDataset}>
+      <Icon name="trash" /> Delete
+    </Button>
+  </DatasetOffcanvas>
 {/if}
 
 
@@ -68,10 +97,9 @@
         {/each}
       </div>
     {:else if sourcesLoading}
-      <p class="placeholder-glow mb-0">
-        <span class="placeholder col-12 placeholder-lg rounded-3" aria-hidden="true"></span>
-        <span class="visually-hidden">Loading your records</span>
-      </p>
+      <div class="d-flex justify-content-center py-4 text-body-secondary">
+        <LoadingDots size={0.75} label="Loading your records" />
+      </div>
     {:else}
       <p class="text-body-secondary mb-0">
         You haven't imported any records yet. Records you bring in from your healthcare

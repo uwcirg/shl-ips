@@ -2,7 +2,7 @@
   import { getContext } from 'svelte';
   import { writable, derived } from 'svelte/store';
   import { get } from 'svelte/store';
-  import { Button, Col, Icon, Offcanvas, Spinner, Row } from '@sveltestrap/sveltestrap';
+  import { Button, Icon, Offcanvas, Spinner } from '@sveltestrap/sveltestrap';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection';
   import { METHOD_NAMES } from '$lib/config/config';
   import DatasetStatusLoader from '$lib/components/app/DatasetStatusLoader.svelte';
@@ -66,74 +66,75 @@
   title={name}
   style="display: flex; overflow-y:hidden; height: 100dvh; max-width: calc(2 * var(--bs-offcanvas-width)); width: 80dvw; min-width: var(--bs-offcanvas-width);"
 >
-  <!-- A column: the records list takes the height the rows around it leave -->
+  <!-- The offcanvas body fills the panel but doesn't scroll (the app turns that off for every
+       offcanvas, in _common_styles.scss). So this column fills the body, and only the records
+       between the date bar and the footer scroll. -->
   <div class="d-flex flex-column h-100">
-  {#if exploreHref}
-    <div class="mb-3 flex-shrink-0">
-      <DashboardActionButton
-        href={exploreHref}
-        on:click={() => (isOpen = false)}
-        icon="search"
-        title="Explore this import"
-        description="Search, filter, and see trends from these records on your health data page."
-      />
+    {#if exploreHref}
+      <div class="mb-3">
+        <DashboardActionButton
+          href={exploreHref}
+          on:click={() => (isOpen = false)}
+          icon="search"
+          title="Explore this import"
+          description="Search, filter, and see trends from these records on your health data page."
+        />
+      </div>
+    {/if}
+    <div class="
+        flex-shrink-0
+        d-flex
+        justify-content-between
+        align-items-center
+        flex-nowrap
+        w-100
+        p-2
+        bg-light
+        rounded-top
+        border-top
+        border-start
+        border-end"
+      style="height: 50px"
+    >
+      <div class="flex-shrink-0">
+        {#if date} <!-- Updates the date if it changes after the offcanvas renders -->
+          <Icon name="calendar-check"/> {date}
+        {/if}
+      </div>
+      <div class="ms-3 flex-shrink-0">
+        <Button
+          size="sm"
+          color="secondary"
+          outline
+          on:click={() => {
+            const accordionButtons = document.querySelectorAll(`div.resource-content > h2.accordion-header > button.accordion-button.collapsed`);
+            for (const accordionButton of Array.from(accordionButtons)) {
+              accordionButton.click();
+            }
+          }}
+        >
+          Open All
+        </Button>
+        <Button
+          size="sm"
+          color="secondary"
+          outline
+          on:click={() => {
+            const accordionButtons = document.querySelectorAll(`div.resource-content > h2.accordion-header > button.accordion-button:not(.collapsed)`);
+            for (const accordionButton of Array.from(accordionButtons)) {
+              accordionButton.click();
+            }
+          }}
+        >
+          Collapse All
+        </Button>
+      </div>
     </div>
-  {/if}
-  <div class="
-      d-flex
-      flex-shrink-0
-      justify-content-between
-      align-items-center
-      flex-nowrap
-      w-100
-      p-2
-      bg-light
-      rounded-top
-      border-top
-      border-start
-      border-end"
-    style="height: 50px"
-  >
-    <div class="flex-shrink-0">
-      {#if date} <!-- Updates the date if it changes after the offcanvas renders -->
-        <Icon name="calendar-check"/> {date}
-      {/if}
-    </div>
-    <div class="ms-3 flex-shrink-0">
-      <Button
-        size="sm"
-        color="secondary"
-        outline
-        on:click={() => {
-          const accordionButtons = document.querySelectorAll(`div.resource-content > h2.accordion-header > button.accordion-button.collapsed`);
-          for (const accordionButton of Array.from(accordionButtons)) {
-            accordionButton.click();
-          }
-        }}
-      >
-        Open All
-      </Button>
-      <Button
-        size="sm"
-        color="secondary"
-        outline
-        on:click={() => {
-          const accordionButtons = document.querySelectorAll(`div.resource-content > h2.accordion-header > button.accordion-button:not(.collapsed)`);
-          for (const accordionButton of Array.from(accordionButtons)) {
-            accordionButton.click();
-          }
-        }}
-      >
-        Collapse All
-      </Button>
-    </div>
-  </div>
-  <div class="d-flex w-100 flex-grow-1 overflow-hidden">
-    <Col class="d-flex pe-0 h-100 w-100" style="overflow: auto">
+    <div class="d-flex flex-column flex-grow-1 overflow-auto">
       {#if ocDataset && isOpen} <!-- Page freezes without this check -->
         <DatasetStatusLoader status={ocDataset.status} size="md">
-          <div slot="loader" class="d-flex justify-content-center align-items-center w-100">
-            <Spinner slot="loader" size="md" color="secondary" />
+          <div slot="loader" class="d-flex flex-grow-1 justify-content-center align-items-center py-5">
+            <Spinner size="md" color="secondary" />
           </div>
           <FHIRResourceList
             resourceCollection={ocDataset.collection}
@@ -144,15 +145,12 @@
           />
         </DatasetStatusLoader>
       {/if}
-    </Col>
-  </div>
-  <Row class="d-flex pe-0 flex-shrink-0" style="height: 50px">
-    <Col class="d-flex justify-content-start align-items-end" style="padding-top: 1rem">
-      <slot name="action-button-start" />
-    </Col>
-    <Col class="d-flex justify-content-end align-items-end" style="padding-top: 1rem">
-      <slot name="action-button-end" />
-    </Col>
-  </Row>
+    </div>
+    {#if $$slots['action-button-start'] || $$slots['action-button-end']}
+      <div class="flex-shrink-0 d-flex justify-content-between align-items-center gap-2 pt-3">
+        <div><slot name="action-button-start" /></div>
+        <div><slot name="action-button-end" /></div>
+      </div>
+    {/if}
   </div>
 </Offcanvas>
