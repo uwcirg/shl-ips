@@ -78,7 +78,7 @@
       <div
         class="flex-grow-1 d-flex flex-column align-items-center justify-content-center border border-2 border-dashed rounded-5 text-center p-4"
       >
-        <Icon name="qr-code" class="display-1 text-body-tertiary mb-2" />
+        <Icon name="qr-code" class="display-1 text-body-tertiary opacity-50 mb-2" />
         <p class="text-body-secondary" style="max-width: 40rem" class:mb-0={!links.share}>
           You haven't created a summary yet. Choose the data that represents your care, and share it
           securely with your providers or loved ones through a link or QR code.

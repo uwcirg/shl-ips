@@ -77,7 +77,7 @@
 
 
 <Card class="h-100">
-  <CardBody>
+  <CardBody class="d-flex flex-column">
     <div class="d-flex align-items-baseline justify-content-between gap-2 mb-3">
       <h5 class="mb-0">Your recent imports</h5>
       {#if links.records}
@@ -101,10 +101,18 @@
         <LoadingDots size={0.75} label="Loading your records" />
       </div>
     {:else}
-      <p class="text-body-secondary mb-0">
-        You haven't imported any records yet. Records you bring in from your healthcare
-        providers, health plan, or files will show up here.
-      </p>
+      <div
+        class="flex-grow-1 d-flex flex-column align-items-center justify-content-center border border-2 border-dashed rounded-5 text-center p-4"
+      >
+        <Icon name="hospital" class="display-1 text-body-tertiary opacity-50 mb-2" />
+        <p class="text-body-secondary" style="max-width: 40rem" class:mb-0={!links.provider}>
+          You haven't imported any records yet. Records you bring in from your healthcare
+          providers, health plan, or files will show up here.
+        </p>
+        {#if links.provider}
+          <Button color="primary" href={links.provider}>Find your provider</Button>
+        {/if}
+      </div>
     {/if}
   </CardBody>
   {#if links.records || links.addData}
