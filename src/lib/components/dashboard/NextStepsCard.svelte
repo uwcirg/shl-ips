@@ -7,14 +7,19 @@
   import { Card, CardBody, Col, Row } from '@sveltestrap/sveltestrap';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import { hasSourceType, type DashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
+    import { onMount } from 'svelte';
 
   export let links: DashboardLinks;
   export let sources: SourceInfo[];
   // While the user's data is still loading, it isn't known what they have imported
   export let sourcesLoading: boolean;
 
-  $: hasProvider = !sourcesLoading && hasSourceType(sources, 'provider');
-  $: hasInsurance = !sourcesLoading && hasSourceType(sources, 'insurance');
+  let hasProvider = false;
+  let hasInsurance = false;
+  onMount(() => {
+    hasProvider = !sourcesLoading && hasSourceType(sources, 'provider');
+    hasInsurance = !sourcesLoading && hasSourceType(sources, 'insurance');
+  });
 
   $: tiles = [
     links.provider && {
@@ -43,7 +48,7 @@
       href: links.story,
       icon: 'journal-text',
       title: 'Tell your health story',
-      description: 'Add notes about your history, goals, and care needs that may not be in your record yet.'
+      description: 'Add notes about your history, goals, and care needs that a provider should know about you.'
     },
     links.share && {
       href: links.share,
