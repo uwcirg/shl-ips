@@ -96,6 +96,7 @@ const ALL_LINKS: DashboardLinks = {
   }
 };
 
+// Leaving out `shls` means the user has none; passing `shls: undefined` means they couldn't be loaded
 function notices(input: {
   shls?: SHLAdminParams[];
   sources?: SourceInfo[];
@@ -104,7 +105,7 @@ function notices(input: {
 }) {
   return buildDashboardNotices({
     now: NOW,
-    shls: input.shls ?? [],
+    shls: 'shls' in input ? input.shls : [],
     sources: input.sources ?? [],
     links: input.links ?? ALL_LINKS,
     dismissed: new Set(input.dismissed ?? [])
@@ -351,7 +352,6 @@ describe('getRecentShls', () => {
 });
 
 describe('buildDashboardNotices: summaries', () => {
-  // Sources are present so that only summary notes (and no setup hints) are in play
   const setUpSources = [providerSource, storySource];
 
   it('notes a summary that expires soon', () => {
@@ -392,6 +392,10 @@ describe('buildDashboardNotices: summaries', () => {
   it('uses the numbered label for an unlabeled summary', () => {
     const shls = [makeShl({ id: 'a' }), makeShl({ id: 'b', exp: expIn(2) })];
     expect(notices({ shls, sources: setUpSources })[0].message).toMatch(/^“Summary 2” expires on/);
+  });
+
+  it('says nothing about summaries when they could not be loaded', () => {
+    expect(notices({ shls: undefined, sources: setUpSources })).toEqual([]);
   });
 
   it('shows a dismissed note again once the expiration changes', () => {
@@ -486,54 +490,8 @@ describe('buildDashboardNotices: out-of-date records', () => {
 });
 
 describe('buildDashboardNotices: hints', () => {
-  it('suggests every setup step to a new user', () => {
-    expect(ids(notices({}))).toEqual(['hint:add-provider', 'hint:health-story']);
-  });
-
-  it('suggests a first summary once there is data but no summary', () => {
-    expect(ids(notices({ sources: [providerSource, storySource] }))).toEqual(['hint:first-summary']);
-  });
-
-  it('stops suggesting a first summary once one exists', () => {
-    expect(notices({ shls: [makeShl()], sources: [providerSource, storySource] })).toEqual([]);
-  });
-
-  it('still suggests provider data when only insurance data was imported', () => {
-    expect(ids(notices({ shls: [makeShl()], sources: [insuranceSource, storySource] }))).toEqual([
-      'hint:add-provider'
-    ]);
-  });
-
-  it('still suggests personal notes when the only patient-made data is a POLST', () => {
-    expect(ids(notices({ shls: [makeShl()], sources: [providerSource, polstSource] }))).toEqual([
-      'hint:health-story'
-    ]);
-  });
-
-  it('leaves out hints whose target is not available', () => {
-    expect(notices({ links: {} })).toEqual([]);
-    expect(ids(notices({ sources: [providerSource, storySource], links: { provider: ALL_LINKS.provider } }))).toEqual(
-      []
-    );
-  });
-
-  it('links each hint to its target', () => {
-    const result = notices({});
-    expect(result.find((n) => n.id === 'hint:add-provider')?.action?.href).toBe(ALL_LINKS.provider);
-    expect(result.find((n) => n.id === 'hint:health-story')?.action?.href).toBe(ALL_LINKS.story);
-    expect(
-      notices({ sources: [providerSource, storySource] }).find((n) => n.id === 'hint:first-summary')
-        ?.action?.href
-    ).toBe(ALL_LINKS.share);
-  });
-
-  it('leaves out dismissed hints', () => {
-    expect(ids(notices({ dismissed: ['hint:add-provider'] }))).toEqual(['hint:health-story']);
-  });
-
-  it('puts status notes before hints', () => {
-    const result = notices({ shls: [], sources: [{ ...insuranceSource, lastUpdated: daysFromNow(-200).toISOString() }] });
-    expect(result.map((n) => n.kind)).toEqual(['status', 'hint', 'hint', 'hint']);
+  it('gives no setup hints, even to a new user', () => {
+    expect(notices({})).toEqual([]);
   });
 });
 

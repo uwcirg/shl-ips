@@ -30,6 +30,7 @@ export type SourceType = 'provider' | 'insurance' | 'care-planning' | 'personal-
 
 export interface DashboardNotice {
   id: string;
+  // A status note is about the state of the user's data; a hint suggests something to do next
   kind: 'status' | 'hint';
   color: 'warning' | 'info' | 'secondary' | 'primary';
   icon: string;
@@ -238,9 +239,14 @@ export function getImportFormHref(source: SourceInfo, links: DashboardLinks): st
   );
 }
 
+/**
+ * The status notes and hints to show the user, status notes first, leaving out dismissed ones.
+ * `shls` is undefined when the user's summaries couldn't be loaded: then nothing is said that
+ * depends on them.
+ */
 export function buildDashboardNotices(input: {
   now: Date;
-  shls: SHLAdminParams[];
+  shls: SHLAdminParams[] | undefined;
   sources: SourceInfo[];
   links: DashboardLinks;
   dismissed: Set<string>;
@@ -249,7 +255,7 @@ export function buildDashboardNotices(input: {
   const notices: DashboardNotice[] = [];
 
   // Status notes: summaries expiring soon or recently expired
-  shls.forEach((shl, index) => {
+  shls?.forEach((shl, index) => {
     if (shl.active === false) return;
     const status = getShlExpiryStatus(shl, now);
     const label = getShlLabel(shl, index);
@@ -296,37 +302,20 @@ export function buildDashboardNotices(input: {
     });
   }
 
-  // Hints for steps the user hasn't taken yet
-  if (links.provider && !hasSourceType(sources, 'provider')) {
-    notices.push({
-      id: 'hint:add-provider',
-      kind: 'hint',
-      color: 'primary',
-      icon: 'lightbulb',
-      message: 'Bring in your records by connecting to your healthcare provider.',
-      action: { label: 'Add provider data', href: links.provider }
-    });
-  }
-  if (links.share && shls.length === 0 && sources.length > 0) {
-    notices.push({
-      id: 'hint:first-summary',
-      kind: 'hint',
-      color: 'primary',
-      icon: 'lightbulb',
-      message: 'Ready to share? Create your first shareable health summary.',
-      action: { label: 'Create a summary', href: links.share }
-    });
-  }
-  if (links.story && !hasSourceType(sources, 'personal-notes')) {
-    notices.push({
-      id: 'hint:health-story',
-      kind: 'hint',
-      color: 'primary',
-      icon: 'lightbulb',
-      message: 'Add your own notes about your history, goals, and care needs.',
-      action: { label: 'Tell your health story', href: links.story }
-    });
-  }
+  /** Hints (kind 'hint', color 'primary', icon 'lightbulb') go here, after the status notes. There
+   * are none for now: the setup steps they suggested are already offered by the dashboard cards.
+   * Example:
+   * if (links.provider && !hasSourceType(sources, 'provider')) {
+   *  notices.push({
+   *   id: 'hint:add-provider',
+   *   kind: 'hint',
+   *   color: 'primary',
+   *   icon: 'lightbulb',
+   *   message: 'Bring in your records by connecting to your healthcare provider.',
+   *   action: { label: 'Add provider data', href: links.provider }
+   *  });
+   * }
+   */
 
   return notices.filter((notice) => !dismissed.has(notice.id));
 }

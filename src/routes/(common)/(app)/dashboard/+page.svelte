@@ -7,6 +7,7 @@
   import type { ResourceCollection } from '$lib/utils/ResourceCollection';
   import { getDashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
   import DashboardGreeting from '$lib/components/dashboard/DashboardGreeting.svelte';
+  import DashboardNotices from '$lib/components/dashboard/DashboardNotices.svelte';
   import NextStepsCard from '$lib/components/dashboard/NextStepsCard.svelte';
   import RecentImportsCard from '$lib/components/dashboard/RecentImportsCard.svelte';
   import SummariesCard from '$lib/components/dashboard/SummariesCard.svelte';
@@ -40,6 +41,12 @@
 <Row class="mb-2">
   <Col>
     <DashboardGreeting />
+  </Col>
+</Row>
+
+<Row>
+  <Col>
+    <DashboardNotices {links} {sources} sourcesLoading={$firstPassLoading} />
   </Col>
 </Row>
 
