@@ -46,6 +46,8 @@ export interface DashboardLinks {
   insurance?: string;
   // The page for reviewing the user's health records
   records?: string;
+  // The Add Data page, listing every way to import data
+  addData?: string;
   // The Personal Health Notes section of the Add Data page
   story?: string;
   // The page for creating a new summary
@@ -85,6 +87,7 @@ export function getDashboardLinks(pages: DashboardPagesConfig, showAdvanced: boo
     provider: forms[METHODS.PROVIDER_HEALTH_RECORD_SOF],
     insurance: forms[METHODS.PROVIDER_HEALTH_RECORD_CARINBB],
     records: pages.manage ? '/data/manage' : undefined,
+    addData: pages.data ? '/data' : undefined,
     // Each section's card on the Add Data page has its category as its id
     story: hasStorySection ? `/data#${CATEGORIES.PATIENT_STORY}` : undefined,
     share: pages.share ? '/share' : undefined,

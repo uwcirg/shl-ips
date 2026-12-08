@@ -482,6 +482,7 @@ describe('getDashboardLinks', () => {
       provider: '/data/add/provider-health-record/provider-health-record-sof',
       insurance: '/data/add/provider-health-record/provider-health-record-carinbb',
       records: '/data/manage',
+      addData: '/data',
       story: '/data#patient-story',
       share: '/share',
       forms: {
@@ -504,6 +505,7 @@ describe('getDashboardLinks', () => {
       provider: undefined,
       insurance: undefined,
       records: undefined,
+      addData: undefined,
       story: undefined,
       share: undefined,
       forms: {}

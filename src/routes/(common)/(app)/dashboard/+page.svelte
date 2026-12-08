@@ -7,6 +7,7 @@
   import { getDashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
   import DashboardGreeting from '$lib/components/dashboard/DashboardGreeting.svelte';
   import NextStepsCard from '$lib/components/dashboard/NextStepsCard.svelte';
+  import HealthDataCard from '$lib/components/dashboard/HealthDataCard.svelte';
 
   const fhirDataService: FHIRDataService = getContext('fhirDataService');
   const userResources = fhirDataService.userResources;
@@ -42,5 +43,11 @@
 <Row class="mb-3">
   <Col>
     <NextStepsCard {links} {sources} sourcesLoading={$firstPassLoading} />
+  </Col>
+</Row>
+
+<Row class="g-3 mb-3">
+  <Col xs="12" lg="6">
+    <HealthDataCard {links} {sources} sourcesLoading={$firstPassLoading} />
   </Col>
 </Row>
