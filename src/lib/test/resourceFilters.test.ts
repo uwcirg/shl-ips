@@ -3,6 +3,7 @@ import { get, readable } from 'svelte/store';
 import { createCategorizedStore, type ResourceInput } from '$lib/stores/categorizedResources';
 import {
   createFilterStore,
+  datasetFilterHref,
   SEARCH_DEBOUNCE_MS,
   emptyCriteria,
   filterUnits,
@@ -197,5 +198,31 @@ describe('createFilterStore', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('starting with a source selected', () => {
+  it('starts with the given filters', () => {
+    const filters = createFilterStore({ sources: new Set(['Clinic A']) });
+    expect([...get(filters).sources]).toEqual(['Clinic A']);
+    expect(get(filters).text).toBe('');
+    expect(get(filters.isActive)).toBe(true);
+  });
+
+  it('starts with no filters by default', () => {
+    expect(get(createFilterStore())).toEqual(emptyCriteria());
+  });
+
+  it('can show only the given sources', () => {
+    const filters = createFilterStore();
+    filters.toggleSource('Clinic A');
+    filters.setSources(['Clinic B']);
+    expect([...get(filters).sources]).toEqual(['Clinic B']);
+  });
+
+  it('links to the data page for one dataset, with the key encoded', () => {
+    expect(datasetFilterHref('provider-health-record|provider-health-record-sof|https://fhir.example.com/r4?x=1')).toBe(
+      '/data/manage?dataset=provider-health-record%7Cprovider-health-record-sof%7Chttps%3A%2F%2Ffhir.example.com%2Fr4%3Fx%3D1'
+    );
   });
 });

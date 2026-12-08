@@ -13,7 +13,7 @@
   import type { LayoutData } from './$types';
   import { invalidateAll } from '$app/navigation';
   import { buildColorMap } from '$lib/utils/colors';
-  import { getFriendlySourceNames } from '$lib/utils/resourceCollectionUtils';
+  import { getFriendlySourceNames, getSourceLabels } from '$lib/utils/resourceCollectionUtils';
   import { createUserPreferences } from '$lib/stores/userPreferences';
   import { createUserShlsLoader, type ShlsStatus } from '$lib/stores/userShlsLoader';
   import { reportError } from '$lib/utils/reportError';
@@ -26,10 +26,15 @@
   let fhirDataService: FHIRDataService = getContext('fhirDataService');
   let userResources = fhirDataService.userResources;
 
+  // The colour of each source, by the name it's shown under
   const colorMap = writable<Map<string, string>>(new Map());
   setContext('colorMap', colorMap);
+  // The name each dataset's source is shown under, by dataset key (see getSourceLabels)
+  const sourceLabels = writable<Map<string, string>>(new Map());
+  setContext('sourceLabels', sourceLabels);
   $: if ($userResources) {
     let collectionInfo = fhirDataService.getAllResourceCollections().map(c => c.getTags());
+    $sourceLabels = getSourceLabels(collectionInfo);
     let friendlySourceNames = getFriendlySourceNames(collectionInfo);
     $colorMap = buildColorMap(friendlySourceNames);
   }
