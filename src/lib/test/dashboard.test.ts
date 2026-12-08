@@ -6,6 +6,7 @@ import {
   RECENTLY_EXPIRED_DAYS,
   STALE_SOURCE_DAYS,
   buildDashboardNotices,
+  getDashboardLinks,
   getGreeting,
   getRecentShls,
   getShlExpiryStatus,
@@ -455,5 +456,57 @@ describe('buildDashboardNotices: hints', () => {
   it('puts status notes before hints', () => {
     const result = notices({ shls: [], sources: [{ ...insuranceSource, lastUpdated: daysFromNow(-200).toISOString() }] });
     expect(result.map((n) => n.kind)).toEqual(['status', 'hint', 'hint', 'hint']);
+  });
+});
+
+describe('getDashboardLinks', () => {
+  const pages = {
+    data: {
+      sections: [
+        {
+          category: CATEGORIES.PROVIDER_HEALTH_RECORD,
+          forms: [
+            { method: METHODS.PROVIDER_HEALTH_RECORD_SOF },
+            { method: METHODS.PROVIDER_HEALTH_RECORD_CARINBB, advanced: true }
+          ]
+        },
+        { category: CATEGORIES.PATIENT_STORY, forms: [{ method: METHODS.PATIENT_STORY_FORM }] }
+      ]
+    },
+    manage: {},
+    share: {}
+  };
+
+  it('links to every configured page and form', () => {
+    expect(getDashboardLinks(pages, true)).toEqual({
+      provider: '/data/add/provider-health-record/provider-health-record-sof',
+      insurance: '/data/add/provider-health-record/provider-health-record-carinbb',
+      records: '/data/manage',
+      story: '/data#patient-story',
+      share: '/share',
+      forms: {
+        [METHODS.PROVIDER_HEALTH_RECORD_SOF]: '/data/add/provider-health-record/provider-health-record-sof',
+        [METHODS.PROVIDER_HEALTH_RECORD_CARINBB]: '/data/add/provider-health-record/provider-health-record-carinbb',
+        [METHODS.PATIENT_STORY_FORM]: '/data/add/patient-story/patient-story-form'
+      }
+    });
+  });
+
+  it('leaves out advanced forms unless advanced features are shown', () => {
+    const links = getDashboardLinks(pages, false);
+    expect(links.insurance).toBeUndefined();
+    expect(links.forms).not.toHaveProperty(METHODS.PROVIDER_HEALTH_RECORD_CARINBB);
+    expect(links.provider).toBeDefined();
+  });
+
+  it('leaves out pages and forms the instance does not have', () => {
+    expect(getDashboardLinks({}, true)).toEqual({
+      provider: undefined,
+      insurance: undefined,
+      records: undefined,
+      story: undefined,
+      share: undefined,
+      forms: {}
+    });
   });
 });

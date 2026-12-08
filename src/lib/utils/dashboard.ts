@@ -3,7 +3,7 @@
  * described, the state of the user's summaries, and the status notes and hints shown to the
  * user. Kept free of stores and components so the rules can be tested on their own.
  */
-import { METHODS } from '$lib/config/tags';
+import { CATEGORIES, METHODS } from '$lib/config/tags';
 import { isPatientCollection, isProviderCollection } from '$lib/utils/resourceCollectionUtils';
 import type { SHLAdminParams } from '$lib/utils/types';
 
@@ -42,12 +42,54 @@ export interface DashboardNotice {
 export interface DashboardLinks {
   // The "add data from your healthcare provider" form
   provider?: string;
+  // The "add data from your insurance provider" form
+  insurance?: string;
+  // The page for reviewing the user's health records
+  records?: string;
   // The Personal Health Notes section of the Add Data page
   story?: string;
   // The page for creating a new summary
   share?: string;
   // Import forms available in this instance, by method
   forms?: Record<string, string>;
+}
+
+// The parts of an instance's page configuration (INSTANCE_CONFIG.pages) the dashboard links to
+export interface DashboardPagesConfig {
+  data?: {
+    sections?: Array<{
+      category: string;
+      forms?: Array<{ method: string; advanced?: boolean }>;
+    }>;
+  };
+  manage?: unknown;
+  share?: unknown;
+}
+
+/**
+ * The links the dashboard can offer in this instance, worked out from its page configuration.
+ * A link is left out when its page or form isn't configured, and forms marked as advanced are
+ * left out unless advanced features are shown.
+ */
+export function getDashboardLinks(pages: DashboardPagesConfig, showAdvanced: boolean): DashboardLinks {
+  const sections = pages.data?.sections ?? [];
+  const forms: Record<string, string> = {};
+  for (const section of sections) {
+    for (const form of section.forms ?? []) {
+      if (form.advanced && !showAdvanced) continue;
+      forms[form.method] = `/data/add/${section.category}/${form.method}`;
+    }
+  }
+  const hasStorySection = sections.some((section) => section.category === CATEGORIES.PATIENT_STORY);
+  return {
+    provider: forms[METHODS.PROVIDER_HEALTH_RECORD_SOF],
+    insurance: forms[METHODS.PROVIDER_HEALTH_RECORD_CARINBB],
+    records: pages.manage ? '/data/manage' : undefined,
+    // Each section's card on the Add Data page has its category as its id
+    story: hasStorySection ? `/data#${CATEGORIES.PATIENT_STORY}` : undefined,
+    share: pages.share ? '/share' : undefined,
+    forms
+  };
 }
 
 export function getGreeting(hour: number): string {
