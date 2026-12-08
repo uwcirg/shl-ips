@@ -27,25 +27,6 @@ function requestUserShls(apiBase: string, token: string, userId?: string): Promi
   });
 }
 
-/**
- * Returns an empty list when the summaries can't be fetched.
- * @deprecated A failure looks the same as a user with no summaries; use fetchUserShls.
- */
-export async function getUserShls(apiBase: string, token: string | undefined, userId?: string): Promise<SHLAdminParams[]> {
-  if (!token) return [];
-  const res = await requestUserShls(apiBase, token, userId);
-  if (!res.ok) {
-    return [];
-  }
-  const text = await res.text();
-  try {
-    let shls = JSON.parse(text);
-    return shls?.map(flattenShlConfig);
-  } catch (e) {
-    return [];
-  }
-}
-
 export class SHLFetchError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);

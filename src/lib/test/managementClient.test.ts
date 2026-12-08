@@ -16,13 +16,11 @@ vi.mock('$lib/config/config', () => ({
   VIEWER_BASE: 'https://viewer.example.com/ips#'
 }));
 
-const { getUserShlsMock, fetchUserShlsMock } = vi.hoisted(() => ({
-  getUserShlsMock: vi.fn(),
+const { fetchUserShlsMock } = vi.hoisted(() => ({
   fetchUserShlsMock: vi.fn()
 }));
 
 vi.mock('$lib/utils/shlServerUtils', () => ({
-  getUserShls: getUserShlsMock,
   fetchUserShls: fetchUserShlsMock
 }));
 
@@ -46,7 +44,6 @@ describe('SHLClient', () => {
   beforeEach(() => {
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    getUserShlsMock.mockReset();
     fetchUserShlsMock.mockReset();
   });
 
@@ -97,24 +94,6 @@ describe('SHLClient', () => {
       );
       expect(decoded.flag).toBe('P');
       expect(decoded).not.toHaveProperty('exp');
-    });
-  });
-
-  describe('getUserShls', () => {
-    it('fetches the current user id and token, delegating to getUserShls', async () => {
-      const auth = fakeAuth({ userId: writable('user-42') } as any);
-      const client = new SHLClient(auth);
-      const shls = [fakeShl()];
-      getUserShlsMock.mockResolvedValue(shls);
-
-      const result = await client.getUserShls();
-
-      expect(getUserShlsMock).toHaveBeenCalledWith(
-        'https://api.example.com',
-        'access-token-1',
-        'user-42'
-      );
-      expect(result).toBe(shls);
     });
   });
 
