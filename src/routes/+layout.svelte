@@ -15,6 +15,7 @@
   import type { IAuthService, NavConfig, SHLAdminParams } from '$lib/utils/types';
   import ToastContainer from '$lib/components/layout/ToastContainer.svelte';
   import { createToastStore } from '$lib/stores/toast';
+  import type { ShlsStatus } from '$lib/stores/userShlsLoader';
   import { initErrorReporter, reportError } from '$lib/utils/reportError';
 
   let authService: IAuthService = new AuthService();
@@ -28,10 +29,11 @@
 
   let shlStore: Writable<SHLAdminParams[]> = writable([]);
   setContext('shlStore', shlStore);
-  // Whether the user's summaries have been fetched yet: until then shlStore's empty list
-  // doesn't mean the user has no summaries
-  let shlsLoaded: Writable<boolean> = writable(false);
-  setContext('shlsLoaded', shlsLoaded);
+  // Whether the user's summaries have been fetched ('pending', 'loaded' or 'error'): until they
+  // are loaded, shlStore's empty list doesn't mean the user has no summaries. Kept up to date
+  // by the signed-in pages' layout; see $lib/stores/userShlsLoader.
+  let shlsStatus: Writable<ShlsStatus> = writable('pending');
+  setContext('shlsStatus', shlsStatus);
 
   let reset: Writable<number> = writable(0);
   setContext('reset', reset);

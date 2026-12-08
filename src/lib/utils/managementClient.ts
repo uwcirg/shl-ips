@@ -10,7 +10,7 @@ import type {
   EventLogEntry
 } from '$lib/utils/types';
 import { VIEWER_BASE } from '$lib/config/config';
-import { getUserShls } from '$lib/utils/shlServerUtils';
+import { fetchUserShls, getUserShls } from '$lib/utils/shlServerUtils';
 
 export class SHLClient {
   // TODO: commit to jwt auth
@@ -38,9 +38,20 @@ export class SHLClient {
     return `${API_BASE}/shl/${shl.id}`;
   }
 
+  /**
+   * An empty list when the summaries can't be fetched.
+   * @deprecated A failure looks the same as no summaries. In the app, refresh the list through
+   * the 'userShlsLoader' context; otherwise use fetchUserShls.
+   */
   async getUserShls(): Promise<SHLAdminParams[]> {
     const userId = await get(this.auth.userId);
     return getUserShls(API_BASE, await this.auth.getAccessToken(), userId);
+  }
+
+  // Throws an SHLFetchError when the summaries can't be fetched
+  async fetchUserShls(): Promise<SHLAdminParams[]> {
+    const userId = await get(this.auth.userId);
+    return fetchUserShls(API_BASE, await this.auth.getAccessToken(), userId);
   }
 
   async createShl(config: ConfigForServer = {}): Promise<SHLAdminParams> {

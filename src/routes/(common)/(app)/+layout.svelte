@@ -15,6 +15,8 @@
   import { buildColorMap } from '$lib/utils/colors';
   import { getFriendlySourceNames } from '$lib/utils/resourceCollectionUtils';
   import { createUserPreferences } from '$lib/stores/userPreferences';
+  import { createUserShlsLoader, type ShlsStatus } from '$lib/stores/userShlsLoader';
+  import { reportError } from '$lib/utils/reportError';
 
   export let data: LayoutData;
 
@@ -33,7 +35,7 @@
   }
 
   let shlStore: Writable<SHLAdminParams[]> = getContext('shlStore');
-  let shlsLoaded: Writable<boolean> = getContext('shlsLoaded');
+  let shlsStatus: Writable<ShlsStatus> = getContext('shlsStatus');
   let shlClient: SHLClient = getContext('shlClient');
 
   // Per-user state for signed-in pages, such as dismissed dashboard notices
@@ -41,19 +43,22 @@
   setContext('userPreferences', userPreferences);
   $: userPreferences.setUser($user?.profile.sub ?? '');
 
-  // shlsLoaded stays false if the fetch fails, so pages don't take the empty list as "no
-  // summaries"
-  async function loadUserShls() {
-    $shlStore = await shlClient.getUserShls();
-    $shlsLoaded = true;
-  }
+  // Loads the user's summaries into shlStore and keeps shlsStatus up to date. Pages refresh the
+  // list, or retry after a failure, through the 'userShlsLoader' context.
+  const userShls = createUserShlsLoader({
+    shlStore,
+    status: shlsStatus,
+    fetchShls: () => shlClient.fetchUserShls(),
+    onError: (error) => reportError(error)
+  });
+  setContext('userShlsLoader', userShls);
 
   $: {
-    (async () => {
-      if ($user) {
-        await loadUserShls();
-      }
-    })();
+    // Clears the previous user's summaries when the user changes or signs out
+    userShls.setUser($user?.profile.sub ?? '');
+    if ($user) {
+      userShls.load();
+    }
   }
 
   async function checkUser() {
@@ -99,7 +104,7 @@
     userChecked = true;
     if (!data.unauthenticated) {
       await fhirDataService.loadUserData();
-      await loadUserShls();
+      await userShls.load();
     }
   });
 
