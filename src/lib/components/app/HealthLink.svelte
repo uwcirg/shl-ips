@@ -464,15 +464,15 @@
             loadActivity();
             toast.add({ message: "Passcode updated", type: "success" });
           }}><Icon name="lock" /> Update Passcode</Button>
-        <Button size="sm" on:click={toggle} color="danger"><Icon name="trash3" /> Delete Summary Link</Button>
+        <Button size="sm" on:click={toggle} color="danger"><Icon name="ban" /> Deactivate Summary Link</Button>
         <Modal isOpen={open} backdrop="static" {toggle}>
-          <ModalHeader {toggle}>Delete Summary Link</ModalHeader>
+          <ModalHeader {toggle}>Deactivate Summary Link</ModalHeader>
           <ModalBody>
-            "{shl.label}" and any summaries it contains will be permanently deleted. Continue?
+            "{shl.label}" and any summaries it contains will be inaccessible until you reactivate it. Continue?
           </ModalBody>
           <ModalFooter>
             <Button color="secondary" on:click={toggle}>Cancel</Button>
-            <Button color="danger"  on:click={deleteShl}><Icon name="trash3" /> Yes, Delete Summary Link</Button>
+            <Button color="danger"  on:click={deleteShl}><Icon name="trash3" /> Yes, Deactivate Summary Link</Button>
           </ModalFooter>
         </Modal>
       </FormGroup>
