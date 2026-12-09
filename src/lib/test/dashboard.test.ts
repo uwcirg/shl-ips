@@ -311,10 +311,18 @@ describe('describeShlExpiry', () => {
     });
   });
 
-  it('marks a deactivated summary as inactive, whatever its expiration', () => {
+  it('marks a deactivated summary as inactive, still giving its expiration', () => {
     expect(describeShlExpiry(makeShl({ active: false, exp: expIn(30) }), NOW)).toEqual({
       status: 'inactive',
-      text: 'Inactive'
+      text: `Inactive · Expires ${day(30)}`
+    });
+    expect(describeShlExpiry(makeShl({ active: false, exp: expIn(-2) }), NOW)).toEqual({
+      status: 'inactive',
+      text: `Inactive · Expired ${day(-2)}`
+    });
+    expect(describeShlExpiry(makeShl({ active: false }), NOW)).toEqual({
+      status: 'inactive',
+      text: 'Inactive · No expiration'
     });
   });
 });

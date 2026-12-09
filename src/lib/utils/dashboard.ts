@@ -179,16 +179,20 @@ export function isActiveShl(shl: SHLAdminParams, now: Date): boolean {
 }
 
 // A summary's state for showing it in a list: 'inactive' when the server reports it deactivated,
-// otherwise its expiry status, with a short description such as "Expires Jun 5, 2026"
+// otherwise its expiry status, with a short description such as "Expires Jun 5, 2026". An
+// inactive summary's description still gives its expiration, e.g. "Inactive · Expires Jun 5, 2026".
 export function describeShlExpiry(
   shl: SHLAdminParams,
   now: Date
 ): { status: ShlExpiryStatus | 'inactive'; text: string } {
-  if (shl.active === false) return { status: 'inactive', text: 'Inactive' };
   const status = getShlExpiryStatus(shl, now);
-  if (status === 'none') return { status, text: 'No expiration' };
-  const date = formatDay(new Date((shl.exp as number) * 1000));
-  return { status, text: status === 'expired' ? `Expired ${date}` : `Expires ${date}` };
+  let text = 'No expiration';
+  if (status !== 'none') {
+    const date = formatDay(new Date((shl.exp as number) * 1000));
+    text = status === 'expired' ? `Expired ${date}` : `Expires ${date}`;
+  }
+  if (shl.active === false) return { status: 'inactive', text: `Inactive · ${text}` };
+  return { status, text };
 }
 
 // The label shown for a summary. `index` is its position in the user's list of summaries.

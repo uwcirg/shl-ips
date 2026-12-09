@@ -5,7 +5,7 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import type { Readable } from 'svelte/store';
-  import { Alert, Badge, Button, Card, CardBody, CardFooter, Icon } from '@sveltestrap/sveltestrap';
+  import { Alert, Button, Card, CardBody, CardFooter, Icon } from '@sveltestrap/sveltestrap';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import LoadingDots from '$lib/components/dashboard/LoadingDots.svelte';
   import {
@@ -66,9 +66,9 @@
           >
             <svelte:fragment slot="description">
               {#if !active}
-                <Badge color="secondary">{expiry.text}</Badge>
+                <span class="text-danger-emphasis">{expiry.text}</span>
               {:else if expiry.status === 'expiring'}
-                <Badge color="warning">{expiry.text}</Badge>
+                <span class="text-warning-emphasis">{expiry.text}</span>
               {:else}
                 {expiry.text}
               {/if}
