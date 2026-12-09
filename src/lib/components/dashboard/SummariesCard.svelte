@@ -12,6 +12,7 @@
     describeShlExpiry,
     getRecentShls,
     getShlLabel,
+    isActiveShl,
     type DashboardLinks
   } from '$lib/utils/dashboard';
   import type { ShlsStatus, UserShlsLoader } from '$lib/stores/userShlsLoader';
@@ -55,18 +56,19 @@
       <div class="d-flex flex-column gap-2">
         {#each recentShls as { shl, index } (shl.id)}
           {@const expiry = describeShlExpiry(shl, now)}
+          {@const active = isActiveShl(shl, now)}
           <DashboardActionButton
             href="/view/{shl.id}"
             icon="qr-code"
-            color={expiry.status === 'expired' || expiry.status === 'inactive' ? 'secondary' : 'success'}
+            color={active ? 'success' : 'secondary'}
             title={getShlLabel(shl, index)}
             truncateTitle
           >
             <svelte:fragment slot="description">
-              {#if expiry.status === 'expiring'}
-                <Badge color="warning">{expiry.text}</Badge>
-              {:else if expiry.status === 'expired' || expiry.status === 'inactive'}
+              {#if !active}
                 <Badge color="secondary">{expiry.text}</Badge>
+              {:else if expiry.status === 'expiring'}
+                <Badge color="warning">{expiry.text}</Badge>
               {:else}
                 {expiry.text}
               {/if}
