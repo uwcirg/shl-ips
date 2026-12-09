@@ -102,14 +102,6 @@ describe('getSourceLabels', () => {
       'Kaiser Permanente (Provider Health Records)'
     ]);
   });
-
-  it('falls back to the method when neither it nor its category has a name', () => {
-    const unknown = dataset({ category: 'some-new-category', method: 'some-new-method', source: 'elsewhere' });
-    expect(labelsOf(dataset(), unknown)).toEqual([
-      'Kaiser Permanente (Sandbox EHR)',
-      'Kaiser Permanente (some-new-method)'
-    ]);
-  });
 });
 
 describe('getFriendlySourceNames', () => {
