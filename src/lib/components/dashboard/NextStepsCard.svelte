@@ -7,7 +7,7 @@
   import { Card, CardBody, Col, Row } from '@sveltestrap/sveltestrap';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import { hasSourceType, type DashboardLinks, type SourceInfo } from '$lib/utils/dashboard';
-    import { onMount } from 'svelte';
+  import { onMount, type ComponentProps } from 'svelte';
 
   export let links: DashboardLinks;
   export let sources: SourceInfo[];
@@ -25,6 +25,7 @@
     links.provider && {
       href: links.provider,
       icon: 'hospital',
+      color: 'primary',
       title: 'Add data from your healthcare provider',
       description: hasProvider
         ? 'Add or update records from your providers.'
@@ -33,6 +34,7 @@
     links.insurance && {
       href: links.insurance,
       icon: 'umbrella',
+      color: 'orange',
       title: 'Add data from your insurance provider',
       description: hasInsurance
         ? 'Add or update coverage information from your health plan.'
@@ -41,22 +43,33 @@
     links.records && {
       href: links.records,
       icon: 'heart-pulse',
+      color: 'danger',
       title: 'Review your health records',
       description: "Explore everything you've collected so far."
     },
     links.story && {
       href: links.story,
       icon: 'journal-text',
+      color: 'purple',
       title: 'Tell your health story',
       description: 'Add notes about your history, goals, and care needs that a provider should know about you.'
     },
     links.share && {
       href: links.share,
       icon: 'qr-code',
+      color: 'success',
       title: 'Create a shareable health summary',
       description: 'Customize a summary of your health to share with your provider or loved ones.'
     }
-  ].filter((tile): tile is { href: string; icon: string; title: string; description: string } => !!tile);
+  ].filter(
+    (tile): tile is {
+      href: string;
+      icon: string;
+      color: ComponentProps<DashboardActionButton>['color'];
+      title: string;
+      description: string;
+    } => !!tile
+  );
 </script>
 
 {#if tiles.length > 0}

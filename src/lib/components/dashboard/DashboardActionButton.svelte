@@ -18,8 +18,18 @@
   export let icon: string;
   export let title: string;
   export let description: string | undefined = undefined;
-  // A Bootstrap theme colour for the icon
-  export let color: 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'danger' = 'primary';
+  // The icon's colour: a Bootstrap theme colour, or one of the extra palette colours given
+  // text and subtle background utilities in _common_utilities.scss
+  export let color:
+    | 'primary'
+    | 'secondary'
+    | 'success'
+    | 'info'
+    | 'warning'
+    | 'danger'
+    | 'purple'
+    | 'orange'
+    | 'pink' = 'primary';
   export let truncateTitle = false;
 </script>
 

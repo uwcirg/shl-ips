@@ -3,6 +3,7 @@
   and how many records it has. Clicks are passed on, for opening the dataset.
 -->
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import LoadingDots from '$lib/components/dashboard/LoadingDots.svelte';
   import { describeImport, getSourceType, type SourceInfo, type SourceType } from '$lib/utils/dashboard';
@@ -19,12 +20,13 @@
   // loaded, there's no count at all.
   export let status: StateManager | undefined = undefined;
 
-  const ICONS: Record<SourceType, string> = {
-    provider: 'hospital',
-    insurance: 'umbrella',
-    'care-planning': 'file-earmark-medical',
-    'personal-notes': 'journal-text',
-    other: 'file-earmark-arrow-up'
+  const ICONS: Record<SourceType, { icon: string; color: ComponentProps<DashboardActionButton>['color'] }> = {
+    provider: { icon: 'hospital', color: 'primary' },
+    // Matches the insurance tile in "Build your health summary"
+    insurance: { icon: 'umbrella', color: 'orange' },
+    'care-planning': { icon: 'file-earmark-medical', color: 'primary' },
+    'personal-notes': { icon: 'journal-text', color: 'purple' },
+    other: { icon: 'file-earmark-arrow-up', color: 'pink' }
   };
 
   $: resources = collection.resources;
@@ -37,7 +39,7 @@
 <DashboardActionButton
   on:click
   truncateTitle
-  icon={ICONS[getSourceType(source)]}
+  {...ICONS[getSourceType(source)]}
   title={label}
 >
   <svelte:fragment slot="description">
