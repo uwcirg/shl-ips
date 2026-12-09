@@ -24,9 +24,9 @@
     provider: { icon: 'hospital', color: 'primary' },
     // Matches the insurance tile in "Build your health summary"
     insurance: { icon: 'umbrella', color: 'orange' },
-    'care-planning': { icon: 'file-earmark-medical', color: 'primary' },
+    'care-planning': { icon: 'file-earmark-medical', color: 'warning' },
     'personal-notes': { icon: 'journal-text', color: 'purple' },
-    other: { icon: 'file-earmark-arrow-up', color: 'pink' }
+    other: { icon: 'file-earmark-arrow-down', color: 'pink' }
   };
 
   $: resources = collection.resources;
