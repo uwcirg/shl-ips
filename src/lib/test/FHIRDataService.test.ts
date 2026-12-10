@@ -442,6 +442,34 @@ describe('FHIRDataService', () => {
 
       expect(collection.getFHIRResources()).toEqual([]);
     });
+
+    it('follows next links to collect every page of $everything', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      const obs1 = { resourceType: 'Observation', id: 'obs-1' };
+      const obs2 = { resourceType: 'Observation', id: 'obs-2' };
+      const nextUrl = `${BASE}?_getpages=abc&_getpagesoffset=1000&_count=1000`;
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs1 }], link: [{ relation: 'next', url: nextUrl }] }))
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs2 }] }));
+
+      const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1][0]).toBe(nextUrl);
+      expect(fetchMock.mock.calls[1][1]).toEqual(
+        expect.objectContaining({ headers: { Authorization: 'Bearer access-token-1' } })
+      );
+      expect(collection.getFHIRResources()).toEqual([obs1, obs2]);
+    });
+
+    it('rejects when a page request fails', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ resourceType: 'OperationOutcome' }, { ok: false, status: 500 }));
+
+      await expect(service.fetchDatasetFromPatientReference('Patient/ds-1')).rejects.toThrow(/FHIR request failed/);
+    });
   });
 
   describe('createDatasetOnServer', () => {

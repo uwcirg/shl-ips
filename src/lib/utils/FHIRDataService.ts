@@ -343,20 +343,17 @@ export class FHIRDataService {
   }
 
   async fetchDatasetFromPatientReference(patientReference: string): Promise<ResourceCollection> {
-    return fetch(`${INTERMEDIATE_FHIR_SERVER_BASE}/${patientReference}/$everything?_count=1000`, {
+    // $everything is paged; fetchEverything follows the bundle's next links until all pages are in
+    const resources = await fetchEverything(`${INTERMEDIATE_FHIR_SERVER_BASE}/${patientReference}/$everything?_count=1000`, {
       cache: "no-store",
       headers: {
         "Authorization": `Bearer ${await this.auth.getAccessToken()}`
       }
-    })
-    .then((response) => response.text())
-    .then((data) => JSON.parse(data))
-    .then((data) => {
-      if (data?.entry?.length > 0) {
-        return data.entry.map((entry) => entry.resource).filter((resource) => !(resource.resourceType === 'Patient' && resource.id === get(this.masterPatient).resource.id));
-      }
-    })
-    .then((data) => new ResourceCollection(data));
+    });
+    const masterPatientId = get(this.masterPatient).resource.id;
+    return new ResourceCollection(
+      resources.filter((resource) => !(resource.resourceType === 'Patient' && resource.id === masterPatientId))
+    );
   }
 
   async fetchAuthUserPatient(): Promise<ResourceHelper | undefined> {

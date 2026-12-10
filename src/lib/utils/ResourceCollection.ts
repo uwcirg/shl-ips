@@ -58,9 +58,8 @@ export class ResourceCollection implements IResourceCollection {
         }
     }
 
-    _updatePatientRef(rh: ResourceHelper) {
-        const newPatientRef = get(this.patientReference);
-        assignPatientReference(rh.resource, newPatientRef);
+    _updatePatientRef(rh: ResourceHelper, patientRef: string = get(this.patientReference)) {
+        assignPatientReference(rh.resource, patientRef);
         return rh;
     }
 
@@ -70,10 +69,19 @@ export class ResourceCollection implements IResourceCollection {
      * @returns The list of resources with the patient references set.
     */
     _updateAllPatientRefs() {
+        const patientRef = get(this.patientReference);
         this.resources.update((currState:ResourceHelperMap) => {
-            Object.values(currState).map((rh: ResourceHelper) => this._updatePatientRef(rh));
+            Object.values(currState).forEach((rh: ResourceHelper) => this._updatePatientRef(rh, patientRef));
             return { ...currState };
         });
+    }
+
+    /**
+     * Hook for subclasses to adjust a resource before it is wrapped and stored. Called by both
+     * addResource and addResources, so an override applies however resources come in.
+     */
+    protected _prepareResource(resource: Resource): Resource {
+        return resource;
     }
 
     /**
@@ -82,17 +90,7 @@ export class ResourceCollection implements IResourceCollection {
      * @param resource The resource to add.
      */
     addResource(resource: Resource): ResourceHelper {
-      let rh = this._updatePatientRef(new ResourceHelper(resource));
-      this.resources.update((curr) => {
-          if (!(rh.tempId in curr)) {
-              curr[rh.tempId] = rh;
-              if (rh.resource.resourceType === 'Patient' && (!get(this.patient))) {
-                  this.setSelectedPatient(rh.tempId);
-              }
-          }
-          return { ...curr };
-      });
-      return rh;
+        return this._storeResources([resource])[0];
     }
 
     /**
@@ -103,7 +101,34 @@ export class ResourceCollection implements IResourceCollection {
 
     // May want to add signature accepting a sectionKey function to handle more complex cases
     addResources(resources:Resource[]): ResourceHelper[]{
-        let result = resources.map(r => this.addResource(r));
+        return this._storeResources(resources);
+    }
+
+    /**
+     * Stores resources with a single store update, so adding n resources costs O(n) rather than
+     * copying the whole map once per resource. If no patient is selected yet, the first new
+     * Patient becomes the selected one and every resource's patient reference points at it.
+     * Private so that subclass overrides of addResource/addResources don't call into each other.
+     */
+    private _storeResources(resources: Resource[]): ResourceHelper[] {
+        const patientRef = get(this.patientReference);
+        const result = resources.map(r => this._updatePatientRef(new ResourceHelper(this._prepareResource(r)), patientRef));
+        let patientToSelect: string | undefined;
+        this.resources.update((curr) => {
+            for (const rh of result) {
+                if (!(rh.tempId in curr)) {
+                    curr[rh.tempId] = rh;
+                    if (rh.resource.resourceType === 'Patient' && !patientRef && !patientToSelect) {
+                        patientToSelect = rh.tempId;
+                    }
+                }
+            }
+            return { ...curr };
+        });
+        if (patientToSelect) {
+            // Also re-points every resource, including those added ahead of the patient, at it
+            this.setSelectedPatient(patientToSelect);
+        }
         return result;
     }
 
