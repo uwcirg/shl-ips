@@ -16,12 +16,12 @@ vi.mock('$lib/config/config', () => ({
   VIEWER_BASE: 'https://viewer.example.com/ips#'
 }));
 
-const { getUserShlsMock } = vi.hoisted(() => ({
-  getUserShlsMock: vi.fn()
+const { fetchUserShlsMock } = vi.hoisted(() => ({
+  fetchUserShlsMock: vi.fn()
 }));
 
 vi.mock('$lib/utils/shlServerUtils', () => ({
-  getUserShls: getUserShlsMock
+  fetchUserShls: fetchUserShlsMock
 }));
 
 function jsonHeaders() {
@@ -44,7 +44,7 @@ describe('SHLClient', () => {
   beforeEach(() => {
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    getUserShlsMock.mockReset();
+    fetchUserShlsMock.mockReset();
   });
 
   afterEach(() => {
@@ -97,21 +97,29 @@ describe('SHLClient', () => {
     });
   });
 
-  describe('getUserShls', () => {
-    it('fetches the current user id and token, delegating to getUserShls', async () => {
+  describe('fetchUserShls', () => {
+    it('fetches the current user id and token, delegating to fetchUserShls', async () => {
       const auth = fakeAuth({ userId: writable('user-42') } as any);
       const client = new SHLClient(auth);
       const shls = [fakeShl()];
-      getUserShlsMock.mockResolvedValue(shls);
+      fetchUserShlsMock.mockResolvedValue(shls);
 
-      const result = await client.getUserShls();
+      const result = await client.fetchUserShls();
 
-      expect(getUserShlsMock).toHaveBeenCalledWith(
+      expect(fetchUserShlsMock).toHaveBeenCalledWith(
         'https://api.example.com',
         'access-token-1',
         'user-42'
       );
       expect(result).toBe(shls);
+    });
+
+    it('passes failures on', async () => {
+      const client = new SHLClient(fakeAuth());
+      const failure = new Error('offline');
+      fetchUserShlsMock.mockRejectedValue(failure);
+
+      await expect(client.fetchUserShls()).rejects.toBe(failure);
     });
   });
 

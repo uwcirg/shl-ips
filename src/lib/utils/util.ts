@@ -469,6 +469,22 @@ export function getDemographicsFromPatient(patient: Patient): UserDemographics {
   return Object.fromEntries(Object.entries(demographics).filter(([_, v]) => v)); // don't return empty fields
 }
 
+/**
+ * The first name to address the user by: the one they entered in About Me, then the one from
+ * their account login, then their username. Empty when none is known.
+ */
+export function getFirstName(
+  demographics: UserDemographics | null | undefined,
+  profile: { given_name?: string; preferred_username?: string } | null | undefined
+): string {
+  return (
+    demographics?.first?.trim() ||
+    profile?.given_name?.trim() ||
+    profile?.preferred_username?.trim() ||
+    ''
+  );
+}
+
 export function constructPatientResource (
   props: UserDemographics & { id?: string, customIdentifiers?: Identifier[], customExtensions?: Extension[] } = {},
   patient: Patient = { resourceType: 'Patient', active: true }

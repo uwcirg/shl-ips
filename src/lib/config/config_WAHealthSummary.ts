@@ -42,7 +42,7 @@ export default {
     logo_width: "200",
     title: "HL7 Standards-Based Patient Summary",
   },
-  defaultRedirectURI: "/data",
+  defaultRedirectURI: "/dashboard",
   advanced: true,
   pages: {
     home: {

@@ -10,7 +10,7 @@ import type {
   EventLogEntry
 } from '$lib/utils/types';
 import { VIEWER_BASE } from '$lib/config/config';
-import { getUserShls } from '$lib/utils/shlServerUtils';
+import { fetchUserShls } from '$lib/utils/shlServerUtils';
 
 export class SHLClient {
   // TODO: commit to jwt auth
@@ -38,9 +38,12 @@ export class SHLClient {
     return `${API_BASE}/shl/${shl.id}`;
   }
 
-  async getUserShls(): Promise<SHLAdminParams[]> {
+  // Throws an SHLFetchError when the summaries can't be fetched. In the app, refresh the user's
+  // list through the 'userShlsLoader' context instead, so the shared list and its status stay
+  // up to date.
+  async fetchUserShls(): Promise<SHLAdminParams[]> {
     const userId = await get(this.auth.userId);
-    return getUserShls(API_BASE, await this.auth.getAccessToken(), userId);
+    return fetchUserShls(API_BASE, await this.auth.getAccessToken(), userId);
   }
 
   async createShl(config: ConfigForServer = {}): Promise<SHLAdminParams> {

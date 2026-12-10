@@ -33,6 +33,7 @@
   import { INSTANCE_CONFIG } from '$lib/config/instance_config';
   import { generate } from "text-to-image";
   import type { ToastStore } from '$lib/stores/toast';
+  import type { UserShlsLoader } from '$lib/stores/userShlsLoader';
 
   export let shl: SHLAdminParams;
   let shlControlled: SHLAdminParams;
@@ -49,6 +50,7 @@
 
   let shlStore: Writable<SHLAdminParams[]> = getContext('shlStore');
   let shlClient: SHLClient = getContext('shlClient');
+  const userShlsLoader: UserShlsLoader = getContext('userShlsLoader');
   let mode: Writable<string> = getContext('mode');
 
   let copyNotice = '';
@@ -268,7 +270,9 @@
   async function deleteShl() {
     let success = await shlClient.deleteShl(shl);
     if (success) {
-      $shlStore = await shlClient.getUserShls();
+      // Drop it from the list straight away, so it's gone even if the refresh fails
+      $shlStore = $shlStore.filter((s) => s.id !== shl.id);
+      await userShlsLoader.load();
       toggle();
       toast.add({
         message: `Deleted ${shl.label}`,
@@ -284,7 +288,7 @@
 
   async function deleteFile(fileContent:string) {
     shl = await shlClient.deleteFile(shl, fileContent);
-    $shlStore = await shlClient.getUserShls();
+    await userShlsLoader.load();
     loadActivity();
     toast.add({
       message: `Deleted file from ${shl.label}`,
@@ -421,7 +425,7 @@
           disabled={(shl.label || '') === (shlControlled.label || '')}
           on:click={async () => {
             await shlClient.resetShl({ ...shl, label: shlControlled.label });
-            $shlStore = await shlClient.getUserShls();
+            await userShlsLoader.load();
             loadActivity();
             toast.add({
               message: `Renamed summary to ${shlControlled.label}`,
@@ -456,19 +460,19 @@
           disabled={(shl.passcode || '') === (shlControlled.passcode || '')}
           on:click={async () => {
             await shlClient.resetShl({ ...shl, passcode: shlControlled.passcode });
-            $shlStore = await shlClient.getUserShls();
+            await userShlsLoader.load();
             loadActivity();
             toast.add({ message: "Passcode updated", type: "success" });
           }}><Icon name="lock" /> Update Passcode</Button>
-        <Button size="sm" on:click={toggle} color="danger"><Icon name="trash3" /> Delete Summary Link</Button>
+        <Button size="sm" on:click={toggle} color="danger"><Icon name="ban" /> Deactivate Summary Link</Button>
         <Modal isOpen={open} backdrop="static" {toggle}>
-          <ModalHeader {toggle}>Delete Summary Link</ModalHeader>
+          <ModalHeader {toggle}>Deactivate Summary Link</ModalHeader>
           <ModalBody>
-            "{shl.label}" and any summaries it contains will be permanently deleted. Continue?
+            "{shl.label}" and any summaries it contains will be inaccessible until you reactivate it. Continue?
           </ModalBody>
           <ModalFooter>
             <Button color="secondary" on:click={toggle}>Cancel</Button>
-            <Button color="danger"  on:click={deleteShl}><Icon name="trash3" /> Yes, Delete Summary Link</Button>
+            <Button color="danger"  on:click={deleteShl}><Icon name="trash3" /> Yes, Deactivate Summary Link</Button>
           </ModalFooter>
         </Modal>
       </FormGroup>

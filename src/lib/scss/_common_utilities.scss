@@ -1,0 +1,34 @@
+// Extra utilities that need Bootstrap's variables, merged into Bootstrap's own by its utilities API.
+// Imported after Bootstrap's variables and maps, and before Bootstrap itself.
+
+// Colours from Bootstrap's palette that aren't theme colours, for the round icons on the
+// dashboard's action tiles: .text-{colour} for the icon and .bg-{colour}-subtle behind it,
+// worked out the way Bootstrap works out the subtle background of a theme colour
+$extra-icon-colors: (
+  "purple": $purple,
+  "orange": $orange,
+  "pink": $pink
+);
+
+$extra-icon-text-colors: ();
+$extra-icon-bg-colors: ();
+@each $name, $value in $extra-icon-colors {
+  $extra-icon-text-colors: map-merge($extra-icon-text-colors, ($name: $value));
+  $extra-icon-bg-colors: map-merge($extra-icon-bg-colors, ("#{$name}-subtle": tint-color($value, 80%)));
+}
+
+$utilities: map-merge(
+  $utilities,
+  (
+    "extra-icon-color": (
+      property: color,
+      class: text,
+      values: $extra-icon-text-colors
+    ),
+    "extra-icon-bg": (
+      property: background-color,
+      class: bg,
+      values: $extra-icon-bg-colors
+    )
+  )
+);

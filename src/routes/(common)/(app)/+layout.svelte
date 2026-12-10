@@ -13,7 +13,10 @@
   import type { LayoutData } from './$types';
   import { invalidateAll } from '$app/navigation';
   import { buildColorMap } from '$lib/utils/colors';
-  import { getFriendlySourceNames } from '$lib/utils/resourceCollectionUtils';
+  import { getFriendlySourceNames, getSourceLabels } from '$lib/utils/resourceCollectionUtils';
+  import { createUserPreferences } from '$lib/stores/userPreferences';
+  import { createUserShlsLoader, type ShlsStatus } from '$lib/stores/userShlsLoader';
+  import { reportError } from '$lib/utils/reportError';
 
   export let data: LayoutData;
 
@@ -23,23 +26,44 @@
   let fhirDataService: FHIRDataService = getContext('fhirDataService');
   let userResources = fhirDataService.userResources;
 
+  // The colour of each source, by the name it's shown under
   const colorMap = writable<Map<string, string>>(new Map());
   setContext('colorMap', colorMap);
+  // The name each dataset's source is shown under, by dataset key (see getSourceLabels)
+  const sourceLabels = writable<Map<string, string>>(new Map());
+  setContext('sourceLabels', sourceLabels);
   $: if ($userResources) {
     let collectionInfo = fhirDataService.getAllResourceCollections().map(c => c.getTags());
+    $sourceLabels = getSourceLabels(collectionInfo);
     let friendlySourceNames = getFriendlySourceNames(collectionInfo);
     $colorMap = buildColorMap(friendlySourceNames);
   }
 
   let shlStore: Writable<SHLAdminParams[]> = getContext('shlStore');
+  let shlsStatus: Writable<ShlsStatus> = getContext('shlsStatus');
   let shlClient: SHLClient = getContext('shlClient');
 
+  // Per-user state for signed-in pages, such as dismissed dashboard notices
+  const userPreferences = createUserPreferences();
+  setContext('userPreferences', userPreferences);
+  $: userPreferences.setUser($user?.profile.sub ?? '');
+
+  // Loads the user's summaries into shlStore and keeps shlsStatus up to date. Pages refresh the
+  // list, or retry after a failure, through the 'userShlsLoader' context.
+  const userShls = createUserShlsLoader({
+    shlStore,
+    status: shlsStatus,
+    fetchShls: () => shlClient.fetchUserShls(),
+    onError: (error) => reportError(error)
+  });
+  setContext('userShlsLoader', userShls);
+
   $: {
-    (async () => {
-      if ($user) {
-        $shlStore = await shlClient.getUserShls();
-      }
-    })();
+    // Clears the previous user's summaries when the user changes or signs out
+    userShls.setUser($user?.profile.sub ?? '');
+    if ($user) {
+      userShls.load();
+    }
   }
 
   async function checkUser() {
@@ -85,7 +109,7 @@
     userChecked = true;
     if (!data.unauthenticated) {
       await fhirDataService.loadUserData();
-      $shlStore = await shlClient.getUserShls();
+      await userShls.load();
     }
   });
 
