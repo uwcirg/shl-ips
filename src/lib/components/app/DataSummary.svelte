@@ -38,7 +38,7 @@
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const fhirDataService: FHIRDataService | undefined = getContext('fhirDataService');
   const syncing = fhirDataService?.syncing ?? readable(false);
-  const syncProgress = fhirDataService?.syncProgress ?? readable({ total: 0, done: 0 });
+  const syncProgress = fhirDataService?.syncProgress ?? readable({ total: 0, done: 0, inProgress: 0 });
   const unitsStore = fhirDataService
     ? batchedWhile(categorizedStore.unitsStore, syncing, BATCH_MS)
     : categorizedStore.unitsStore;
@@ -181,7 +181,12 @@
   <!-- Slides in and out so the list below eases down and up instead of jumping. The spacing is
        padding inside the sliding wrapper, since a margin on it would not animate with it. -->
   <div transition:slide={{ duration: reduceMotion ? 0 : 300 }}>
-    <LoadingBar class="pb-3" done={$syncProgress.done} total={$syncProgress.total} />
+    <LoadingBar
+      class="pb-3"
+      done={$syncProgress.done}
+      total={$syncProgress.total}
+      progress={$syncProgress.done + $syncProgress.inProgress}
+    />
   </div>
 {/if}
 
