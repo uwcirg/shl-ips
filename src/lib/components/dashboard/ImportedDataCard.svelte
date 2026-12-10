@@ -1,6 +1,7 @@
 <!--
-  "Your recent imports": the datasets the user imported most recently, each opening a panel listing
-  its records, with buttons to review all of the user's data or import more.
+  "Your imported data": an overview of the data the user has brought in, with buttons to review
+  all of it or import more. Its "Recent imports" section lists the datasets imported most recently,
+  each opening a panel listing its records.
 -->
 <script lang="ts">
   import { getContext } from 'svelte';
@@ -79,12 +80,13 @@
 <Card class="h-100">
   <CardBody class="d-flex flex-column">
     <div class="d-flex align-items-baseline justify-content-between gap-2 mb-3">
-      <h5 class="mb-0">Your recent imports</h5>
+      <h5 class="mb-0">Your imported data</h5>
       {#if links.records}
         <a href={links.records} class="small flex-shrink-0">View all</a>
       {/if}
     </div>
     {#if recentImports.length}
+      <p class="small text-body-secondary mb-2">Recent imports</p>
       <div class="d-flex flex-column gap-2">
         {#each recentImports as source (getDatasetKey(source))}
           <RecentImportTile
