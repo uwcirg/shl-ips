@@ -179,6 +179,23 @@ describe('FHIRDataService', () => {
       expect(get(service.userResources).labs.upload['src-1'].collection).toBe(collection);
       expect(get(status)).toEqual({ state: StateManager.State.IDLE });
     });
+
+    it('sets a starting state before the dataset appears', () => {
+      const service = new FHIRDataService(fakeAuth());
+      const seen: string[] = [];
+      const unsubscribe = service.userResources.subscribe((map: any) => {
+        const dataset = map.labs?.upload?.['src-1'];
+        if (dataset) seen.push(get(dataset.status).state);
+      });
+
+      service.addDatasetToUserResources(
+        new ResourceCollection(datasetPatient('ds-1', 'labs', 'upload', 'src-1')),
+        StateManager.State.LOADING
+      );
+      unsubscribe();
+
+      expect(seen).toEqual([StateManager.State.LOADING]);
+    });
   });
 
   describe('getAllResourceCollections / removeDatasetFromUserResources', () => {
@@ -441,6 +458,153 @@ describe('FHIRDataService', () => {
       const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
 
       expect(collection.getFHIRResources()).toEqual([]);
+    });
+
+    it('follows next links to collect every page of $everything', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      // A collection keeps one copy of resources that differ only by id, so these differ in content
+      const obs1 = { resourceType: 'Observation', id: 'obs-1', code: { text: 'obs-1' } };
+      const obs2 = { resourceType: 'Observation', id: 'obs-2', code: { text: 'obs-2' } };
+      const nextUrl = `${BASE}?_getpages=abc&_getpagesoffset=1000&_count=1000`;
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs1 }], link: [{ relation: 'next', url: nextUrl }] }))
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs2 }] }));
+
+      const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1][0]).toBe(nextUrl);
+      expect(fetchMock.mock.calls[1][1]).toEqual(
+        expect.objectContaining({ headers: { Authorization: 'Bearer access-token-1' } })
+      );
+      expect(collection.getFHIRResources()).toEqual([obs1, obs2]);
+    });
+
+    it('rejects when a page request fails', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ resourceType: 'OperationOutcome' }, { ok: false, status: 500 }));
+
+      await expect(service.fetchDatasetFromPatientReference('Patient/ds-1')).rejects.toThrow(/FHIR request failed/);
+    });
+  });
+
+  describe('syncing a dataset (through loadUserData)', () => {
+    const EVERYTHING = `${BASE}/Patient/ds-1/$everything?_count=1000`;
+    const PAGE_2 = `${BASE}/page2`;
+    const observation = (id: string) => ({ resourceType: 'Observation', id, status: 'final', code: { text: id } });
+
+    // Polls until check passes, so the test can step through a sync that runs in the background
+    async function until(check: () => boolean) {
+      for (let i = 0; i < 100 && !check(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(check()).toBe(true);
+    }
+
+    // A service with dataset ds-1 already in place (as the first pass of loading leaves it), whose
+    // $everything has two pages; the second waits until the test answers it
+    function setUp(existing: any[] = []) {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      const seed = datasetPatient('ds-1', 'labs', 'upload', 'src-1');
+      service.addDatasetToUserResources(new ResourceCollection([seed, ...existing]));
+      let answerPage2!: (response: unknown) => void;
+      const page2 = new Promise((resolve) => { answerPage2 = resolve; });
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === EVERYTHING) {
+          return jsonResponse({
+            entry: [{ resource: seed }, { resource: taggedPatient({ id: 'master-1' }) }, { resource: observation('obs-1') }],
+            link: [{ relation: 'next', url: PAGE_2 }]
+          });
+        }
+        if (url === PAGE_2) return page2;
+        throw new Error(`unexpected request: ${url}`);
+      });
+      const dataset = () => get(service.userResources).labs.upload['src-1'];
+      const ids = () => dataset().collection.getFHIRResources().map((r: any) => r.id).sort();
+      const state = () => get(dataset().status).state;
+      return { service, answerPage2, ids, state };
+    }
+
+    it('shows each page of a first load as it arrives', async () => {
+      const { service, answerPage2, ids, state } = setUp();
+      // What a page reading collections through userResources would see last
+      let lastSeen: string[] = [];
+      service.userResources.subscribe((map: any) => {
+        const collection = map.labs?.upload?.['src-1']?.collection;
+        if (collection) lastSeen = collection.getFHIRResources().map((r: any) => r.id).sort();
+      });
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      expect(ids()).toEqual(['ds-1', 'obs-1']); // the master patient is left out
+      expect(state()).toBe(StateManager.State.LOADING);
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1', 'obs-2']);
+      expect(lastSeen).toEqual(['ds-1', 'obs-1', 'obs-2']);
+    });
+
+    it('moves the sync progress along with each page', async () => {
+      const { service, answerPage2, ids, state } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      expect(get(service.syncProgress)).toEqual({ total: 1, done: 0, inProgress: 0.25 });
+      // The dataset's own status carries the same estimate
+      const datasetStatus = () => get(get(service.userResources).labs.upload['src-1'].status) as any;
+      expect(datasetStatus()).toMatchObject({ state: StateManager.State.LOADING, progress: 0.25 });
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+      await until(() => get(service.syncProgress).done === 1);
+
+      expect(get(service.syncProgress)).toEqual({ total: 1, done: 1, inProgress: 0 });
+      expect(get(service.syncing)).toBe(false);
+    });
+
+    it('treats a dataset that is partly shown as still loading', async () => {
+      const { service, ids } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      await expect(service.deleteDatasetFromServer('labs', 'upload', 'src-1')).rejects.toThrow(/currently loading/);
+    });
+
+    it('keeps showing an already loaded dataset until a reload has every page', async () => {
+      const { service, answerPage2, ids, state } = setUp([observation('old')]);
+
+      await service.loadUserData();
+      await until(() => fetchMock.mock.calls.some(([url]: unknown[]) => url === PAGE_2));
+
+      expect(ids()).toEqual(['ds-1', 'old']);
+      expect(state()).toBe(StateManager.State.LOADING);
+      // Progress still moves while the pages are held back from the screen
+      expect(get(service.syncProgress).inProgress).toBe(0.25);
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1', 'obs-2']);
+    });
+
+    it('keeps the pages already shown when a later page fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { service, answerPage2, ids, state } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+      answerPage2(jsonResponse({}, { ok: false, status: 500 }));
+      await until(() => state() === StateManager.State.ERROR);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1']);
     });
   });
 

@@ -293,7 +293,15 @@ export function download(filename:string, text:string) {
   document.body.removeChild(element);
 }
 
-export async function fetchEverything(reqUrl: string, options: RequestInit): Promise<Resource[]> {
+/**
+ * Fetches every page of a paged search (such as $everything) by following next links, and returns
+ * all of its resources. onPage, if given, is called with each page's resources as it arrives.
+ */
+export async function fetchEverything(
+  reqUrl: string,
+  options: RequestInit,
+  onPage?: (resources: Resource[]) => void
+): Promise<Resource[]> {
   const collected: Resource[] = []; // all resources from all pages
 
   // First request URL
@@ -309,9 +317,9 @@ export async function fetchEverything(reqUrl: string, options: RequestInit): Pro
 
     const bundle = await response.json();
 
-    if (bundle.entry) {
-      bundle.entry.forEach(e => collected.push(e.resource));
-    }
+    const pageResources: Resource[] = (bundle.entry ?? []).map(e => e.resource);
+    collected.push(...pageResources);
+    onPage?.(pageResources);
 
     // Find the next link if pagination is present
     const nextLink = bundle.link?.find(l => l.relation === "next");

@@ -101,6 +101,15 @@ describe('IPSResourceCollection', () => {
   });
 
   describe('addResources', () => {
+    it('strips IDENTIFIER_SYSTEM identifiers just as addResource does', () => {
+      const collection = new IPSResourceCollection();
+      const [rh] = collection.addResources([
+        observation('o1', { identifier: [{ system: IDENTIFIER_SYSTEM, value: 'internal-id' }] })
+      ]);
+
+      expect((rh.resource as any).identifier).toBeUndefined();
+    });
+
     it('filters out a disallowed resource type without adding it', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

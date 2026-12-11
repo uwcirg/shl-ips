@@ -3,7 +3,6 @@
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { getContext } from 'svelte';
-  import { type Writable } from 'svelte/store';
   import {
     Button,
     Col,
@@ -39,10 +38,7 @@
     forms: DataFormConfig[]
   }> = INSTANCE_CONFIG.pages.data.sections;
 
-  let activeTab: string | number = 'patient';
   let successMessage = false;
-  
-  let mode: Writable<string> = getContext('mode');
 
   let resourceResult: ResourceRetrieveEvent = {
     resources: undefined
@@ -52,12 +48,6 @@
   $: {
     if ($userResources) {
       resourcesAdded = Object.keys($userResources).length > 0;
-    }
-  }
-
-  $: {
-    if ($mode === 'normal') {
-      setTimeout(() => document.querySelector(`span.patient-tab`)?.parentElement?.click(), 1); 
     }
   }
 
@@ -73,53 +63,16 @@
       }
     }
     sessionStorage.removeItem('CATEGORY');
-    activeTab = sessionStorage.getItem('TAB') ?? activeTab;
-    sessionStorage.removeItem('TAB');
-    const accordion = document.querySelector('div.add-data > div.accordion-collapse');
-    if (accordion) {
-      accordion.style.overflow = 'visible';
-      accordion.classList.add('at-load');
-      setTimeout(() => {
-        accordion.classList.remove('at-load');
-      }, 250);
-    }
-    let tab = document.querySelector(`span.${activeTab}-tab`)?.parentElement;
-    tab?.click();
-
-    setTimeout(() => {
-      const accordions = document.querySelectorAll('div.section-accordion');
-      if (accordions) {
-        for (const accordion of Array.from(accordions)) {
-          const shownCollapse = accordion?.querySelector('div.accordion-collapse.show');
-          if (shownCollapse) {
-            const button = accordion?.querySelector('button.accordion-button');
-            if (button) {
-              button.scrollIntoView(true);
-            }
-            break;
-          }
-        }
-      }
-    }, 500);
   });
-  
+
   async function preAuthRedirectHandler(details: SOFAuthEvent|undefined) {
     let url = $page.url.href.split('#')[0];
     sessionStorage.setItem('URL', url);
-    const openAccordion = document.querySelector('div.section-accordion:has(div.accordion-collapse.show)');
-    if (openAccordion) {
-      let activeSection = sections.map(s => s.id).find(sid => openAccordion.classList.contains(sid));
-      if (activeSection) {
-        sessionStorage.setItem('CATEGORY', activeSection);
-      }
-    }
-    sessionStorage.setItem('TAB', String(activeTab ?? ""));
   }
 
   async function revertPreAuth(details: SOFAuthEvent|undefined) {
     sessionStorage.removeItem('URL');
     sessionStorage.removeItem('CATEGORY');
-    sessionStorage.removeItem('TAB');
   }
   
   let pendingImport: PreparedImport | undefined;
@@ -211,21 +164,3 @@
   />
   </div>
 {/each}
-
-<style>
-  :global(.at-load) {
-    transition: all 0s !important;
-  }
-  :global(.tab-content>.nav) {
-    min-width: fit-content;
-  }
-  :global(.tab-content>.tab-pane) {
-    width: 100%;
-  }
-  :global(div.section-accordion > h2.accordion-header) {
-    position: sticky;
-    top: 0;
-    background-color: white;
-    z-index: 100;
-  }
-</style>

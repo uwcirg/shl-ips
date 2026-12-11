@@ -49,7 +49,7 @@
     <Row class="align-items-center">
       <Col>
         <CardText style="max-width: 100%;">
-          <Icon name="calendar-check"/> {new Date(patient.meta.lastUpdated).toLocaleString(undefined, {
+          <Icon name="calendar-check" class="me-1"/> {new Date(patient.meta.lastUpdated).toLocaleString(undefined, {
             dateStyle: "medium",
           })}
         </CardText>

@@ -171,7 +171,9 @@
 >
   <Button
     slot="action-button-start"
+    let:loading
     size="sm"
+    disabled={loading}
     outline
     color="secondary"
     on:click={() => { isOpen = false; updateDataset(dataset.collection) }}
@@ -180,7 +182,9 @@
   </Button>
   <Button
     slot="action-button-end"
+    let:loading
     size="sm"
+    disabled={loading}
     outline
     color="danger"
     on:click={() => {

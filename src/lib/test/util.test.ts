@@ -703,4 +703,24 @@ describe('fetchEverything', () => {
 
     await expect(fetchEverything('https://fhir.example.com/page1', {})).rejects.toThrow(/FHIR request failed/);
   });
+
+  it('calls onPage with each page of resources as it arrives', async () => {
+    fetchMock
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          entry: [{ resource: { resourceType: 'Observation', id: 'obs-1' } }],
+          link: [{ relation: 'next', url: 'https://fhir.example.com/page2' }]
+        })
+      })
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({}) });
+    const onPage = vi.fn();
+
+    await fetchEverything('https://fhir.example.com/page1', {}, onPage);
+
+    expect(onPage.mock.calls).toEqual([
+      [[{ resourceType: 'Observation', id: 'obs-1' }]],
+      [[]] // a page with no entries still counts as a page
+    ]);
+  });
 });

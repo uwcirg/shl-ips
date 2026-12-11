@@ -2,7 +2,7 @@
 <script lang="ts">
   import { download } from '$lib/utils/util.js';
   import { createEventDispatcher, getContext } from 'svelte';
-  import { derived, type Readable, type Writable } from 'svelte/store';
+  import { derived, writable, type Readable, type Writable } from 'svelte/store';
   import {
     Accordion,
     AccordionItem,
@@ -18,13 +18,20 @@
   import { ResourceHelper } from '$lib/utils/ResourceHelper.js';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection.js';
   import { createCategorizedStore, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
-  import type { DisplayUnit } from '$lib/stores/displayUnits';
+  import { unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
+  import { batchedWhile } from '$lib/stores/batchedWhile';
 
   export let resourceCollection: ResourceCollection;
   export let scroll: boolean = true;
   export let submitting: boolean = false;
   export let sections: boolean | undefined = undefined;
+  // Whether the collection is still loading in. While it is, changes are applied at most once per
+  // BATCH_MS, so the list doesn't regroup and redraw with every page.
+  export let loading = false;
+  const BATCH_MS = 750;
+  const loadingStore = writable(loading);
+  $: loadingStore.set(loading);
 
   let mode: Writable<string> = getContext('mode');
   
@@ -52,7 +59,9 @@
     }
   );
   
-  const { store: categorizedResourceStore, sortUnits, unitsStore } = createCategorizedStore(categorizerInput);
+  const { store: categorizedResourceStore, sortUnits, unitsStore } = createCategorizedStore(
+    batchedWhile(categorizerInput, loadingStore, BATCH_MS)
+  );
 
   let patientStore: Record<string, CategorizedResource>;
   let patientBadgeColor: string = 'danger';
@@ -60,6 +69,10 @@
   $: patientStore = $categorizedResourceStore?.['Patient'];
   $: patientCount = patientStore ? Object.keys(patientStore).length : 0;
   $: patientBadgeColor = patientCount > 1 ? 'danger' : 'secondary';
+
+  // Categories the user has opened or closed, so updates (such as pages loading in) don't undo it.
+  // Untouched categories start open when they have 3 units or fewer.
+  let userOpen: Record<string, boolean> = {};
 
   const unitItems = (unit: DisplayUnit) => unit.kind === 'single' ? [unit.item] : unit.members;
   // Unique resources shown in a category; a resource can appear in several groups
@@ -124,11 +137,15 @@
   {@const allDataAsBundleEntries = Object.values($categorizedResourceStore).map(types => Object.values(types)).flat().map(cr => ({ resource: cr.rh.resource }))}
   {#if sections || sections === undefined && Object.keys($categorizedResourceStore).length > 1}
   <Accordion stayOpen class="w-100">
-    {#each Object.keys($unitsStore) as category}
+    {#each Object.keys($unitsStore) as category (category)}
       {#if $unitsStore[category].length > 0}
         {@const items = categoryItems($unitsStore[category])}
         {@const includedCount = items.filter((item) => item.rh.include).length}
-        <AccordionItem class="resource-content {scroll ? 'scroll' : ''} resource-list-accordion" active={$unitsStore[category].length <= 3}>
+        <AccordionItem
+          class="resource-content {scroll ? 'scroll' : ''} resource-list-accordion"
+          active={userOpen[category]}
+          on:toggle={(event) => { userOpen[category] = event.detail; }}
+        >
           <span slot="header">
             {category}
             {#if category === 'Patients'}
@@ -144,7 +161,7 @@
               </Badge>
             {/if}
           </span>
-          {#each $unitsStore[category] as unit, index}
+          {#each $unitsStore[category] as unit, index (unitKey(unit))}
             <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
               <Col class="overflow-auto justify-content-center align-items-center">
                 <UnitDisplay {unit} entries={allDataAsBundleEntries} advanced={$mode === 'advanced'} onView={setJson} />
@@ -178,7 +195,7 @@
         class="resource-content bg-body border rounded p-3 w-100"
         style={scroll ? 'overflow: auto; max-height: 65vh' : ''}
       >
-        {#each allResources as unit, index}
+        {#each allResources as unit, index (unitKey(unit))}
           <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
             <Col class="overflow-auto justify-content-center align-items-center">
               <UnitDisplay {unit} entries={allDataAsBundleEntries} advanced={$mode === 'advanced'} onView={setJson} />

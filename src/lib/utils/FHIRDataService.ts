@@ -22,10 +22,20 @@ import { ResourceHelper } from "$lib/utils/ResourceHelper";
 import type { Bundle, BundleEntry, Patient, Resource } from "fhir/r4";
 import { constructPatientResource, getDemographicsFromPatient, fetchEverything } from "$lib/utils/util";
 import { uploadBundleEntries, getPatientReferenceFromTransactionResponse } from "$lib/utils/resourceUploader";
-import { StateManager } from "$lib/utils/StateManager";
+import { StateManager, type State } from "$lib/utils/StateManager";
 import { prepareImportedResources, entriesToResources, reconcileResourcesWithOriginalEntries, finalizeForUpload, diffDataset, matchBySourceIdentifier, pruneUnlinkedEntries, stampExtractedResources } from "$lib/utils/importNormalization";
 import type { DatasetDiff, NormalizedBundleEntry, NormalizedIdEntry } from "$lib/utils/importNormalization";
 import { extractResourcesFromQuestionnaireResponse } from "./sdcClient";
+
+export interface SyncProgress {
+  total: number;      // datasets being synced
+  done: number;       // datasets finished, successfully or not
+  inProgress: number; // estimated share of the unfinished datasets already loaded, in datasets
+}
+
+// The server doesn't say how many pages a dataset has, so each page moves a dataset's progress
+// this share of the rest of the way: 25%, 44%, 58%, ... until its last page completes it.
+const PAGE_PROGRESS_REMAINING = 0.75;
 
 export interface PreparedImport {
   dataset: ResourceRetrieveEvent;
@@ -70,8 +80,10 @@ export class FHIRDataService {
   patientLinks: Readable<Array<any>>;
   loading: Writable<boolean>;
   // Progress of the background fetch of each dataset's full data after the initial seed: how many
-  // datasets are being synced, and how many of those have finished (successfully or not)
-  syncProgress: Writable<{ total: number, done: number }>;
+  // datasets are being synced, how many of those have finished (successfully or not), and an
+  // estimate of how far along the unfinished ones are (in datasets, so done + inProgress < total
+  // until all are done)
+  syncProgress: Writable<SyncProgress>;
   // True from the start of loading until every dataset has finished syncing
   syncing: Readable<boolean>;
   // Whether the first pass (the datasets' patients and metadata) has finished, successfully or not.
@@ -79,6 +91,8 @@ export class FHIRDataService {
   seeded: Writable<boolean>;
   // Datasets (as `category|method|source`) whose full data has not finished loading in yet
   private syncPending: Writable<Set<string>>;
+  // How far along each dataset still syncing is, from 0 to 1, by `category|method|source`
+  private syncFractions = new Map<string, number>();
   // Datasets whose sync has not started yet
   private syncQueue: Array<{ category: string, method: string, source: string }> = [];
   // Syncs of prioritized datasets that are in flight
@@ -96,7 +110,7 @@ export class FHIRDataService {
     this.demographics = writable({});
     this.patientLinks = derived(this.masterPatient, ($masterPatient) => $masterPatient?.resource?.link ?? []);
     this.loading = writable(false);
-    this.syncProgress = writable({ total: 0, done: 0 });
+    this.syncProgress = writable({ total: 0, done: 0, inProgress: 0 });
     this.seeded = writable(false);
     this.syncPending = writable(new Set());
     this.syncing = derived(
@@ -151,7 +165,8 @@ export class FHIRDataService {
     // Finish loading datasets. What is pending is recorded before the first pass is reported as
     // done, so a page waiting on its own dataset never sees a gap between the two.
     const datasets = resourceCollections.map((collection) => collection.getTags());
-    this.syncProgress.set({ total: datasets.length, done: 0 });
+    this.syncFractions.clear();
+    this.syncProgress.set({ total: datasets.length, done: 0, inProgress: 0 });
     this.syncPending.set(new Set(datasets.map(({ category, method, source }) => `${category}|${method}|${source}`)));
     this.loading.set(false);
     this.seeded.set(true);
@@ -206,7 +221,12 @@ export class FHIRDataService {
           remaining.delete(`${dataset.category}|${dataset.method}|${dataset.source}`);
           return remaining;
         });
-        this.syncProgress.update(({ total, done }) => ({ total, done: done + 1 }));
+        this.syncFractions.delete(`${dataset.category}|${dataset.method}|${dataset.source}`);
+        this.syncProgress.update((progress) => ({
+          ...progress,
+          done: progress.done + 1,
+          inProgress: this.sumSyncFractions()
+        }));
         this.pumpSyncQueue();
       });
     };
@@ -330,33 +350,81 @@ export class FHIRDataService {
     }
     let { status, collection } = dataset;
     status.set({ state: StateManager.State.LOADING });
+    const seedPatient = get(collection.patient);
+    // On a first load the dataset holds only its seed Patient, so each page can be shown as it
+    // arrives. On a reload, the current data stays up until the new data is all in, rather than
+    // shrinking back to the first page.
+    const showPagesAsTheyArrive = Object.keys(get(collection.resources)).length <= 1;
+    let live: ResourceCollection | undefined;
+    let pagesIn = 0;
+    const onPage = (page: Resource[]) => {
+      pagesIn++;
+      const progress = 1 - PAGE_PROGRESS_REMAINING ** pagesIn;
+      this.reportSyncProgress(`${category}|${method}|${source}`, progress);
+      if (showPagesAsTheyArrive && !live) {
+        // Start from the seed Patient so the dataset keeps its tags whatever the first page holds;
+        // the copy of it that $everything returns has the same content and is dropped as a duplicate
+        live = new ResourceCollection([seedPatient, ...page]);
+        // Still LOADING once on screen, so waitForDatasetToLoad and deletes treat it as partial
+        status = this.addDatasetToUserResources(live, StateManager.State.LOADING).status;
+      } else if (showPagesAsTheyArrive) {
+        live!.addResources(page);
+        // Pages such as data/manage read collections through userResources, so tell them it changed
+        this.userResources.update((categoryMap) => ({ ...categoryMap }));
+      }
+      // The dataset's own status carries its progress too, for views of a single dataset
+      status.set({ state: StateManager.State.LOADING, progress });
+    };
     try {
-      let datasetPatientId = get(collection.patient).id;
-      let newDataset = await this.fetchDatasetFromPatientReference(`Patient/${datasetPatientId}`);
-      this.addDatasetToUserResources(newDataset);
-      status = get(this.userResources)?.[category]?.[method]?.[source].status;
+      const resources = await this.fetchDatasetResources(`Patient/${seedPatient.id}`, onPage);
+      if (!showPagesAsTheyArrive) {
+        status = this.addDatasetToUserResources(new ResourceCollection(resources)).status;
+      }
       status.set({ state: StateManager.State.IDLE });
     } catch (err) {
+      // If some pages are already shown, they stay, with the dataset marked as failed
       status.set({ state: StateManager.State.ERROR });
       console.warn(`Couldn't show current data for ${source}`, err);
     }
   }
 
+  // Records how far along a dataset's sync now is, from 0 to 1
+  private reportSyncProgress(datasetKey: string, fraction: number) {
+    this.syncFractions.set(datasetKey, fraction);
+    this.syncProgress.update((progress) => ({ ...progress, inProgress: this.sumSyncFractions() }));
+  }
+
+  private sumSyncFractions(): number {
+    let sum = 0;
+    this.syncFractions.forEach((fraction) => { sum += fraction; });
+    return sum;
+  }
+
+  /**
+   * Fetches a dataset's resources through its Patient's $everything, leaving out the master
+   * patient (which $everything returns too, as it links to the dataset's Patient). onPage, if
+   * given, is called with each page's resources as it arrives.
+   */
+  async fetchDatasetResources(patientReference: string, onPage?: (resources: Resource[]) => void): Promise<Resource[]> {
+    const masterPatientId = get(this.masterPatient).resource.id;
+    const withoutMasterPatient = (resources: Resource[]) =>
+      resources.filter((resource) => !(resource.resourceType === 'Patient' && resource.id === masterPatientId));
+    // $everything is paged; fetchEverything follows the bundle's next links until all pages are in
+    const resources = await fetchEverything(
+      `${INTERMEDIATE_FHIR_SERVER_BASE}/${patientReference}/$everything?_count=1000`,
+      {
+        cache: "no-store",
+        headers: {
+          "Authorization": `Bearer ${await this.auth.getAccessToken()}`
+        }
+      },
+      onPage && ((page) => onPage(withoutMasterPatient(page)))
+    );
+    return withoutMasterPatient(resources);
+  }
+
   async fetchDatasetFromPatientReference(patientReference: string): Promise<ResourceCollection> {
-    return fetch(`${INTERMEDIATE_FHIR_SERVER_BASE}/${patientReference}/$everything?_count=1000`, {
-      cache: "no-store",
-      headers: {
-        "Authorization": `Bearer ${await this.auth.getAccessToken()}`
-      }
-    })
-    .then((response) => response.text())
-    .then((data) => JSON.parse(data))
-    .then((data) => {
-      if (data?.entry?.length > 0) {
-        return data.entry.map((entry) => entry.resource).filter((resource) => !(resource.resourceType === 'Patient' && resource.id === get(this.masterPatient).resource.id));
-      }
-    })
-    .then((data) => new ResourceCollection(data));
+    return new ResourceCollection(await this.fetchDatasetResources(patientReference));
   }
 
   async fetchAuthUserPatient(): Promise<ResourceHelper | undefined> {
@@ -525,7 +593,15 @@ export class FHIRDataService {
     return sortedDatasetsWithStatus as Array<{ status: StateManager, collection: ResourceCollection}>;
   }
 
-  addDatasetToUserResources(collection: ResourceCollection): {status: StateManager; collection: ResourceCollection;} {
+  /**
+   * Puts a dataset into userResources under its tags, replacing any dataset already there, with a
+   * new status in initialState. The status is set before the dataset appears, so anything
+   * watching userResources never sees it in a state it isn't in.
+   */
+  addDatasetToUserResources(
+    collection: ResourceCollection,
+    initialState: State = StateManager.State.IDLE
+  ): {status: StateManager; collection: ResourceCollection;} {
     let patient = get(collection.patient);
     if (!patient) {
       throw new FHIRServiceError('No patient resource found in resource collection', 'addDatasetToUserResources');
@@ -542,6 +618,9 @@ export class FHIRDataService {
     }
 
     let sm = new StateManager();
+    if (initialState !== StateManager.State.IDLE) {
+      sm.set({ state: initialState });
+    }
 
     this.userResources.update((categoryMap) => {
       const categoryMapCopy = {
@@ -764,7 +843,8 @@ export class FHIRDataService {
 
     // The old dataset is deleted once the new one is uploaded, so resources missing from the import are removed
     const existingDataset = await existingDatasetPromise;
-    // A dataset that failed to load only holds its seed, which would make every resource look new
+    // A dataset that failed to load holds only its seed or the pages that arrived before the
+    // failure, which would make the resources it is missing look new
     const existingState = !existingDataset ? 'none'
       : get(existingDataset.status).state === StateManager.State.ERROR ? 'failed'
       : 'loaded';
