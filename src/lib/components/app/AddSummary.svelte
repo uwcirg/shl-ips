@@ -356,10 +356,13 @@
 >
   <Button
     slot="action-button-start"
+    let:loading
+    let:collection
     size="sm"
     outline
     color="success"
-    on:click={() => { isOpen = false; addDataset(dataset.collection) }}
+    disabled={loading || !collection}
+    on:click={() => { isOpen = false; addDataset(collection) }}
   >
     <Icon name="plus-circle" /> Add to summary
   </Button>
