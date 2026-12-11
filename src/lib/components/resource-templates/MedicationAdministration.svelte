@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { Badge } from '@sveltestrap/sveltestrap';
   import type { BundleEntry, Medication, MedicationAdministration } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
-  import Dosage from '$lib/components/resource-templates/Dosage.svelte';
-  import MedicationTemplate from '$lib/components/resource-templates/Medication.svelte';
+  import MedicationTemplate, { quantityText } from '$lib/components/resource-templates/Medication.svelte';
   import StatusBadge from '$lib/components/resource-templates/StatusBadge.svelte';
-  import { getEntry, choiceDTFields } from '$lib/utils/util';
+  import { getEntry, choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
 
   export let content: ResourceTemplateParams<MedicationAdministration>; // Define a prop to pass the data to the component
 
@@ -29,6 +27,14 @@
       }
     }
   }
+
+  // An administration has a single dosage of its own shape (not the Dosage type Dosage.svelte
+  // takes): what was given and how, e.g. "500 mg (Intravenous)"
+  $: dosage = resource?.dosage;
+  $: dosageText = dosage?.text ?? [
+    quantityText(dosage?.dose),
+    dosage?.route?.coding?.[0]?.display ? `(${dosage.route.coding[0].display})` : undefined
+  ].filter(Boolean).join(' ');
 </script>
 
 <StatusBadge status={resource.status} br />
@@ -49,11 +55,10 @@
   {/if}
 {/each}
 
-<Dosage dosages={resource.dosageInstruction} />
-
-{#if resource.authoredOn}
-  <DateLine label="Authored" fields={choiceDTFields("authoredOn", resource)} />
+{#if dosageText}
+  {dosageText}<br>
 {/if}
-{#if resource.dispenseRequest?.validityPeriod}
-  <DateLine label="Valid" period fields={{ period: resource.dispenseRequest.validityPeriod }} />
+
+{#if hasChoiceDTField("effective", resource)}
+  <DateLine label="Administered" fields={choiceDTFields("effective", resource)} />
 {/if}
