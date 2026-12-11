@@ -45,8 +45,8 @@ const input: ResourceInput = [
   }
 ];
 
-function run(overrides: Partial<FilterCriteria>) {
-  const { unitsStore, referenceIndex } = createCategorizedStore(readable(input));
+function run(overrides: Partial<FilterCriteria>, data: ResourceInput = input) {
+  const { unitsStore, referenceIndex } = createCategorizedStore(readable(data));
   const units = get(unitsStore);
   return {
     units,
@@ -92,9 +92,24 @@ describe('filterUnits', () => {
   });
 
   it('searches the text of directly referenced resources', () => {
-    const { result } = run({ text: 'lisinopril' });
-    // The Medication itself matches too, since it is a unit of its own
-    expect(summarize(result)).toEqual({ Medications: ['med1', 'mr1'] });
+    // The request's own text doesn't mention hypertension; only the Condition it gives as its
+    // reason does. A reason isn't grouped with the request, so both stay rows of their own.
+    const { result } = run({ text: 'hypertension' }, [{
+      source: 'Clinic A',
+      resources: [
+        condition('c1', 'Hypertension', '2020-05-10'),
+        {
+          resourceType: 'MedicationRequest', id: 'mr2', status: 'active', intent: 'order',
+          medicationCodeableConcept: { text: 'Lisinopril' },
+          reasonReference: [{ reference: 'Condition/c1' }]
+        }
+      ].map(r => new ResourceHelper(r as any))
+    }]);
+    expect(summarize(result)).toEqual({ Conditions: ['c1'], Medications: ['mr2'] });
+  });
+
+  it('matches a medication group by its Medication', () => {
+    expect(summarize(run({ text: 'lisinopril' }).result)).toEqual({ Medications: ['medication'] });
   });
 
   it('searches source and section names', () => {
@@ -110,8 +125,9 @@ describe('filterUnits', () => {
     const { result } = run({ dateFrom: '2020-01-01', dateTo: '2020-12-31' });
     expect(summarize(result)).toEqual({
       Conditions: ['c1'],
-      // Undated: no sortFields date, so never excluded by a date filter
-      Medications: ['med1', 'mr1']
+      // Undated: no sortFields date, so never excluded by a date filter. The request and the
+      // Medication it references are one group.
+      Medications: ['medication']
     });
   });
 
