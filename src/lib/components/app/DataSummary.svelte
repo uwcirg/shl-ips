@@ -15,7 +15,7 @@
   import {getFriendlySourceNameBySource} from '$lib/utils/resourceCollectionUtils';
   import { createCategorizedStore, categoryTitle, type UnitMap } from '$lib/stores/categorizedResources';
   import { isUtilityResourceType } from '$lib/config/resource_config';
-  import { unitItems, type DisplayUnit } from '$lib/stores/displayUnits';
+  import { unitItems, unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
   import { createFilterStore, filterUnits, warmSearchText, type ResourceFilterStore } from '$lib/stores/resourceFilters';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
   import StickyFilters from '$lib/components/app/StickyFilters.svelte';
@@ -215,7 +215,7 @@
         seeAllFn={truncate ? () => goto(`/data/manage/${category}`) : undefined}
       >
         <div slot="resources">
-          {#each unitsToDisplay as unit, index}
+          {#each unitsToDisplay as unit, index (unitKey(unit))}
             {@const sourceNames = unitSourceNames(unit, $colorMap)}
             {@const sourceName = sourceNames[0]}
             <Row class={(index > 0 ? "border-top pt-2 mt-2" : "") + " source-row"} style="overflow-x: clip; position: relative; flex-wrap: wrap;">

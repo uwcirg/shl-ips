@@ -1,32 +1,18 @@
 <script lang="ts">
-  import type { BundleEntry, Medication, MedicationAdministration } from 'fhir/r4';
+  import type { BundleEntry, MedicationAdministration } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
-  import MedicationTemplate, { quantityText } from '$lib/components/resource-templates/Medication.svelte';
+  import MedicationTemplate, { quantityText, resolveMedication } from '$lib/components/resource-templates/Medication.svelte';
   import StatusBadge from '$lib/components/resource-templates/StatusBadge.svelte';
-  import { getEntry, choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
+  import { choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
 
   export let content: ResourceTemplateParams<MedicationAdministration>; // Define a prop to pass the data to the component
 
   let resource: MedicationAdministration;
   $: if (content) resource = content.resource;
 
-  let medication: Medication | undefined;
-
-  $: {
-    if (resource) {
-      if (resource.medicationReference) {
-        if (resource.contained?.[0]?.resourceType === 'Medication') {
-          // If the medication is contained in the resource
-          medication = resource.contained[0];
-        } else if (resource.medicationReference?.reference) {
-          // If the medication is referenced
-          medication = getEntry(content.entries as BundleEntry[], resource.medicationReference.reference) as Medication;
-        }
-      }
-    }
-  }
+  $: medication = resolveMedication(resource, content.entries as BundleEntry[]);
 
   // An administration has a single dosage of its own shape (not the Dosage type Dosage.svelte
   // takes): what was given and how, e.g. "500 mg (Intravenous)"

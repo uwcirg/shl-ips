@@ -1,5 +1,23 @@
 <script context="module" lang="ts">
-  import type { Medication, Quantity } from 'fhir/r4';
+  import type { BundleEntry, Medication, Quantity, Reference, Resource } from 'fhir/r4';
+  import { getEntry } from '$lib/utils/util';
+
+  // The Medication that a MedicationStatement, MedicationRequest or MedicationAdministration names
+  // with medicationReference: its contained Medication, or the one among the entries the reference
+  // points at. Undefined when it has no medicationReference or the reference doesn't resolve to a
+  // Medication. Templates derive their medication from this on every change of resource.
+  export function resolveMedication(
+    resource: { medicationReference?: Reference, contained?: Resource[] } | undefined,
+    entries: BundleEntry[] | undefined
+  ): Medication | undefined {
+    if (!resource?.medicationReference) return undefined;
+    const reference = resource.medicationReference;
+    if (resource.contained?.[0]?.resourceType === 'Medication') {
+      return resource.contained[0] as Medication;
+    }
+    const resolved = reference.reference ? getEntry(entries ?? [], reference.reference) : undefined;
+    return resolved?.resourceType === 'Medication' ? resolved as Medication : undefined;
+  }
 
   // A unit that is a full word ("tablet", "puff") reads with a space after the number; a short
   // symbol ("mg", "mL", "mcg") is written against it. Units are always shown as given, never

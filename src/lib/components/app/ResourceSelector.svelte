@@ -268,7 +268,7 @@
                 </Badge>
               {/if}
             </span>
-            {#each Object.keys($resourcesByTypeStore[resourceType]) as key, index}
+            {#each Object.keys($resourcesByTypeStore[resourceType]) as key, index (key)}
               {#if resourceType !== 'Patient' || resourceType === 'Patient' && index === 0}
                 <Label style="width: 100%">
                   <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow:hidden">
