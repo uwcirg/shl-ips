@@ -7,6 +7,7 @@
   import { getContext } from 'svelte';
   import type { Readable } from 'svelte/store';
   import { Alert, Button, Card, CardBody, CardFooter, Icon } from '@sveltestrap/sveltestrap';
+  import ActivityTable from '$lib/components/app/ActivityTable.svelte';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import LoadingDots from '$lib/components/dashboard/LoadingDots.svelte';
   import {
@@ -123,18 +124,16 @@
           </Button>
         </p>
       {:else if activity.length}
-        <div class="list-group list-group-flush small">
-          {#each activity as item (`${item.time}|${item.shlId}|${item.text}`)}
-            <a
-              href="/view/{item.shlId}"
-              class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-0"
-            >
-              <Icon name={item.icon} class="text-body-secondary flex-shrink-0" />
-              <span class="flex-grow-1 min-w-0 text-truncate" title={item.text}>{item.text}</span>
-              <span class="text-body-secondary flex-shrink-0">{item.when}</span>
-            </a>
-          {/each}
-        </div>
+        <ActivityTable
+          rows={activity.map((item, i) => ({
+            key: `${i}|${item.time}|${item.shlId}`,
+            kind: item.kind,
+            icon: item.icon,
+            description: item.text,
+            when: item.when,
+            href: `/view/${item.shlId}`
+          }))}
+        />
       {:else}
         <p class="small text-body-secondary mb-0">No one has viewed your summaries yet.</p>
       {/if}

@@ -602,6 +602,7 @@ describe('getDashboardActivity', () => {
       {
         time,
         shlId: 'a',
+        kind: 'access',
         icon: 'eye',
         text: "“For Dr. Lee” viewed by Dr. Lee's office",
         when: formatTimeAgo(new Date(time), NOW)

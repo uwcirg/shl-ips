@@ -236,6 +236,8 @@ export interface DashboardActivity {
   // The entry's time, for keying and ordering
   time: string;
   shlId: string;
+  // 'access' for a view; 'change' for something that happened to the link itself
+  kind: 'access' | 'change';
   icon: string;
   // e.g. "“For Dr. Lee” viewed by Dr. Lee's office"
   text: string;
@@ -267,6 +269,7 @@ export function getDashboardActivity(
       activity.push({
         time: entry.time,
         shlId: entry.shlId,
+        kind: 'access',
         icon: 'eye',
         text: entry.recipient ? `“${label}” viewed by ${entry.recipient}` : `“${label}” viewed`,
         when
@@ -275,6 +278,7 @@ export function getDashboardActivity(
       activity.push({
         time: entry.time,
         shlId: entry.shlId,
+        kind: 'change',
         icon: 'hourglass-bottom',
         text: `“${label}” expired`,
         when
