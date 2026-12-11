@@ -14,6 +14,7 @@ import Goal from '$lib/components/resource-templates/Goal.svelte';
 import Immunization from '$lib/components/resource-templates/Immunization.svelte';
 import Location from '$lib/components/resource-templates/Location.svelte';
 import Medication from '$lib/components/resource-templates/Medication.svelte';
+import MedicationAdministration from '$lib/components/resource-templates/MedicationAdministration.svelte';
 import MedicationRequest from '$lib/components/resource-templates/MedicationRequest.svelte';
 import MedicationStatement from '$lib/components/resource-templates/MedicationStatement.svelte';
 import Observation from '$lib/components/resource-templates/Observation.svelte';
@@ -159,6 +160,11 @@ export const RESOURCE_CONFIG: Record<string, any> = {
     'Medication': {
       category: 'Medications',
       component: Medication,
+    },
+    'MedicationAdministration': {
+      category: 'Medications',
+      component: MedicationAdministration,
+      sortFields: ['effective']
     },
     'MedicationRequest': {
       category: 'Medications',
