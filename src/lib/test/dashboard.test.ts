@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, METHODS } from '$lib/config/tags';
-import type { SHLAdminParams } from '$lib/utils/types';
+import type { ActivityEntry, SHLAdminParams } from '$lib/utils/types';
 import {
   EXPIRING_SOON_DAYS,
   RECENTLY_EXPIRED_DAYS,
@@ -8,6 +8,8 @@ import {
   buildDashboardNotices,
   describeImport,
   describeShlExpiry,
+  formatTimeAgo,
+  getDashboardActivity,
   getDashboardLinks,
   getGreeting,
   getImportFormHref,
@@ -557,5 +559,92 @@ describe('getDashboardLinks', () => {
       summaries: undefined,
       forms: {}
     });
+  });
+});
+
+describe('formatTimeAgo', () => {
+  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const ago = (ms: number) => formatTimeAgo(new Date(NOW.getTime() - ms), NOW);
+
+  it('says "just now" for under a minute', () => {
+    expect(ago(30_000)).toBe('just now');
+  });
+
+  it('counts minutes, then hours, then days', () => {
+    expect(ago(5 * 60_000)).toBe(relative.format(-5, 'minute'));
+    expect(ago(3 * 60 * 60_000)).toBe(relative.format(-3, 'hour'));
+    expect(ago(DAY_MS)).toBe(relative.format(-1, 'day'));
+    expect(ago(12 * DAY_MS)).toBe(relative.format(-12, 'day'));
+  });
+
+  it('gives the date for anything a month or more ago', () => {
+    expect(ago(45 * DAY_MS)).toBe(daysFromNow(-45).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+  });
+
+  it('gives nothing for a time it cannot read', () => {
+    expect(formatTimeAgo(new Date('not a date'), NOW)).toBe('');
+  });
+});
+
+describe('getDashboardActivity', () => {
+  const shls = [makeShl({ id: 'a', label: 'For Dr. Lee' }), makeShl({ id: 'b' })];
+  const time = daysFromNow(-1).toISOString();
+
+  function view(overrides: Partial<Extract<ActivityEntry, { kind: 'access' }>> = {}): ActivityEntry {
+    return { kind: 'access', shlId: 'a', time, recipient: "Dr. Lee's office", isOwner: false, ...overrides };
+  }
+  function event(eventType: string, overrides: Partial<Extract<ActivityEntry, { kind: 'event' }>> = {}): ActivityEntry {
+    return { kind: 'event', shlId: 'a', time, eventType, ...overrides };
+  }
+
+  it("describes a view of a summary by someone else, by the summary's label", () => {
+    expect(getDashboardActivity([view()], shls, 3, NOW)).toEqual([
+      {
+        time,
+        shlId: 'a',
+        kind: 'access',
+        icon: 'eye',
+        text: "“For Dr. Lee” viewed by Dr. Lee's office",
+        when: formatTimeAgo(new Date(time), NOW)
+      }
+    ]);
+  });
+
+  it('uses the numbered label for an unlabeled summary, and leaves out a missing viewer', () => {
+    expect(getDashboardActivity([view({ shlId: 'b', recipient: '' })], shls, 3, NOW)[0].text).toBe(
+      '“Summary 2” viewed'
+    );
+  });
+
+  it("leaves out the owner's own views", () => {
+    expect(getDashboardActivity([view({ isOwner: true })], shls, 3, NOW)).toEqual([]);
+  });
+
+  it('shows a summary expiring, but not changes the user may have made', () => {
+    const entries = [
+      event('updated_label'),
+      event('file_added'),
+      event('deactivated'),
+      event('expired')
+    ];
+    const activity = getDashboardActivity(entries, shls, 3, NOW);
+    expect(activity.map((a) => a.text)).toEqual(['“For Dr. Lee” expired']);
+  });
+
+  it('leaves out activity for summaries the user no longer has', () => {
+    expect(getDashboardActivity([view({ shlId: 'deleted' })], shls, 3, NOW)).toEqual([]);
+  });
+
+  it('keeps the order given and stops at the count, counting only what is shown', () => {
+    const entries = [
+      view({ recipient: 'First' }),
+      event('updated_label'),
+      view({ recipient: 'Second' }),
+      view({ recipient: 'Third' })
+    ];
+    expect(getDashboardActivity(entries, shls, 2, NOW).map((a) => a.text)).toEqual([
+      '“For Dr. Lee” viewed by First',
+      '“For Dr. Lee” viewed by Second'
+    ]);
   });
 });

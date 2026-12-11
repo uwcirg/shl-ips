@@ -5,9 +5,9 @@ import { get } from 'svelte/store';
 import type {
   ConfigForServer,
   IAuthService,
-  AccessLogEntry,
-  SHLAdminParams,
-  EventLogEntry
+  ActivityEntry,
+  ActivityKind,
+  SHLAdminParams
 } from '$lib/utils/types';
 import { VIEWER_BASE } from '$lib/config/config';
 import { fetchUserShls } from '$lib/utils/shlServerUtils';
@@ -171,31 +171,29 @@ export class SHLClient {
     return updatedShl;
   }
 
-  private async getShlList<T>(shlId: string, path: string, params: Record<string, string | number | undefined>={}): Promise<T[]> {
-    const urlParams = Object.entries(params)
-      .map(([key, value]) => {
-        if (value !== undefined) {
-          return `${key}=${encodeURIComponent(value as string)}`;
-        }
-      }).join('&');
-    const query = `?${urlParams}`;
-    const res = await fetch(`${API_BASE}/shl/${shlId}/${path}${query}`, {
+  /**
+   * The user's most recent activity (views and lifecycle events, newest first) across all of their
+   * SHLs, or one SHL's with `shlId`. `kind` restricts it to views ('access') or events ('event').
+   * The owner's own views are left out unless `includeOwnViews` is set. The server returns at most
+   * 100 entries, and 10 by default.
+   */
+  async getActivity(
+    options: { limit?: number; shlId?: string; kind?: ActivityKind; includeOwnViews?: boolean } = {}
+  ): Promise<ActivityEntry[]> {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) params.set('limit', String(options.limit));
+    if (options.shlId) params.set('shlId', options.shlId);
+    if (options.kind) params.set('kind', options.kind);
+    if (options.includeOwnViews) params.set('includeOwnViews', 'true');
+    const res = await fetch(`${API_BASE}/activity?${params}`, {
       method: 'GET',
       headers: {
         "Authorization": `Bearer ${await this.auth.getAccessToken()}`
       }
     });
     if (!res.ok) {
-      throw new Error(`Failed to fetch ${path} for SHL ${shlId}: ${res.status}`);
+      throw new Error(`Failed to fetch activity: ${res.status}`);
     }
     return await res.json();
-  }
-
-  async getAccessLog(shlId: string, viewer?: string, limit?: number): Promise<AccessLogEntry[]> {
-    return this.getShlList<AccessLogEntry>(shlId, 'access-log', { limit, viewer });
-  }
-
-  async getHistory(shlId: string, limit?: number): Promise<EventLogEntry[]> {
-    return this.getShlList<EventLogEntry>(shlId, 'history', { limit });
   }
 }

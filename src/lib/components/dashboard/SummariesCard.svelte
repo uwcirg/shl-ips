@@ -1,35 +1,70 @@
 <!--
   "Your shareable health summaries": the user's most recent summaries, each linking to where it
-  can be managed and shared, with a link to all of them and a button to create a new one.
+  can be managed and shared, then recent activity across all of them (who has viewed them, and
+  links expiring), with a link to all of them and a button to create a new one.
 -->
 <script lang="ts">
   import { getContext } from 'svelte';
   import type { Readable } from 'svelte/store';
   import { Alert, Button, Card, CardBody, CardFooter, Icon } from '@sveltestrap/sveltestrap';
+  import ActivityTable from '$lib/components/app/ActivityTable.svelte';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
   import LoadingDots from '$lib/components/dashboard/LoadingDots.svelte';
   import {
     describeShlExpiry,
     getRecentShls,
+    getDashboardActivity,
     getShlLabel,
     isActiveShl,
     type DashboardLinks
   } from '$lib/utils/dashboard';
   import type { ShlsStatus, UserShlsLoader } from '$lib/stores/userShlsLoader';
-  import type { SHLAdminParams } from '$lib/utils/types';
+  import type { SHLClient } from '$lib/utils/managementClient';
+  import type { ActivityEntry, SHLAdminParams } from '$lib/utils/types';
 
   // How many summaries to show
   const COUNT = 3;
+  // How many activity entries to show, and how many to fetch to find them: some fetched entries
+  // aren't shown (the user's own changes, or ones for deleted summaries)
+  const ACTIVITY_COUNT = 5;
+  const ACTIVITY_FETCH_LIMIT = 20;
 
   export let links: DashboardLinks;
 
   const shlStore: Readable<SHLAdminParams[]> = getContext('shlStore');
   const shlsStatus: Readable<ShlsStatus> = getContext('shlsStatus');
   const userShlsLoader: UserShlsLoader = getContext('userShlsLoader');
+  const shlClient: SHLClient = getContext('shlClient');
 
   // Expiry is judged against the time the list was last updated
   $: now = ($shlStore, new Date());
   $: recentShls = getRecentShls($shlStore, COUNT);
+
+  // The user's activity, fetched again whenever their list of summaries changes. Only the latest
+  // request's result is used.
+  let activityEntries: ActivityEntry[] = [];
+  let activityStatus: 'pending' | 'loaded' | 'error' = 'pending';
+  let latestActivityRequest = 0;
+  async function loadActivity() {
+    const request = ++latestActivityRequest;
+    activityStatus = 'pending';
+    try {
+      const entries = await shlClient.getActivity({ limit: ACTIVITY_FETCH_LIMIT });
+      if (request !== latestActivityRequest) return;
+      activityEntries = entries;
+      activityStatus = 'loaded';
+    } catch (error) {
+      if (request !== latestActivityRequest) return;
+      // Shown in the card; the rest of the dashboard still works, so this isn't reported further
+      console.error(error);
+      activityStatus = 'error';
+    }
+  }
+  // Reload only when summaries are added or removed: the list is replaced with an identical copy
+  // whenever it's fetched again, which shouldn't fetch the activity again too
+  $: shlIds = $shlsStatus === 'loaded' ? $shlStore.map((shl) => shl.id).join(',') : '';
+  $: if (shlIds) loadActivity();
+  $: activity = getDashboardActivity(activityEntries, $shlStore, ACTIVITY_COUNT, now);
 </script>
 
 <Card class="h-100">
@@ -76,6 +111,32 @@
           </DashboardActionButton>
         {/each}
       </div>
+      <p class="small text-body-secondary mt-3 mb-2">Sharing activity</p>
+      {#if activityStatus === 'pending'}
+        <div class="text-body-secondary">
+          <LoadingDots label="Loading recent activity" />
+        </div>
+      {:else if activityStatus === 'error'}
+        <p class="small text-body-secondary mb-0">
+          We couldn't load your recent activity.
+          <Button color="link" size="sm" class="p-0 align-baseline" on:click={loadActivity}>
+            Try again
+          </Button>
+        </p>
+      {:else if activity.length}
+        <ActivityTable
+          rows={activity.map((item, i) => ({
+            key: `${i}|${item.time}|${item.shlId}`,
+            kind: item.kind,
+            icon: item.icon,
+            description: item.text,
+            when: item.when,
+            href: `/view/${item.shlId}`
+          }))}
+        />
+      {:else}
+        <p class="small text-body-secondary mb-0">No one has viewed your summaries yet.</p>
+      {/if}
     {:else}
       <div
         class="flex-grow-1 d-flex flex-column align-items-center justify-content-center border border-2 border-dashed rounded-5 text-center p-4"
