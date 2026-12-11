@@ -150,18 +150,12 @@
         >
           <span slot="header">
             {categoryTitle(category)}
-            {#if category === PATIENT_CATEGORY}
-              <Badge class="mx-1" color={patientBadgeColor}>
-                {patientCount}
-              </Badge>
-            {:else}
-              <Badge
-                class="mx-1"
-                color={includedCount === items.length ? 'primary' : includedCount > 0 ? 'info' : 'secondary'}
-              >
-                {includedCount}
-              </Badge>
-            {/if}
+            <Badge
+              class="mx-1"
+              color={includedCount === items.length ? 'primary' : includedCount > 0 ? 'info' : 'secondary'}
+            >
+              {includedCount}
+            </Badge>
           </span>
           {#each $unitsStore[category] as unit, index (unitKey(unit))}
             <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
