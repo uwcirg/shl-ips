@@ -463,8 +463,9 @@ describe('FHIRDataService', () => {
     it('follows next links to collect every page of $everything', async () => {
       const service = new FHIRDataService(fakeAuth());
       service.setMasterPatient(taggedPatient({ id: 'master-1' }));
-      const obs1 = { resourceType: 'Observation', id: 'obs-1' };
-      const obs2 = { resourceType: 'Observation', id: 'obs-2' };
+      // A collection keeps one copy of resources that differ only by id, so these differ in content
+      const obs1 = { resourceType: 'Observation', id: 'obs-1', code: { text: 'obs-1' } };
+      const obs2 = { resourceType: 'Observation', id: 'obs-2', code: { text: 'obs-2' } };
       const nextUrl = `${BASE}?_getpages=abc&_getpagesoffset=1000&_count=1000`;
       fetchMock
         .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs1 }], link: [{ relation: 'next', url: nextUrl }] }))
