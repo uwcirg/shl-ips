@@ -26,6 +26,7 @@
   import type { CompositionSection, BundleEntry } from 'fhir/r4';
   import { finalizeForUpload, getEntries } from '$lib/utils/importNormalization';
   import { isUtilityResourceType } from '$lib/config/resource_config';
+  import { resourceTypeTitle } from '$lib/stores/categorizedResources';
 
   import AdvanceDirective from '$lib/components/resource-templates/AdvanceDirective.svelte';
   import AllergyIntolerance from '$lib/components/resource-templates/AllergyIntolerance.svelte';
@@ -245,7 +246,7 @@
               {#if resourceType === 'Patient'}
                 Patient Information
               {:else}
-                {`${resourceType}s`}
+                {resourceTypeTitle(resourceType)}
                 <Badge
                   class="mx-1"
                   color={Object.values($resourcesByTypeStore[resourceType]).filter(

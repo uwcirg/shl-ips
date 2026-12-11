@@ -17,7 +17,7 @@
   import { PLACEHOLDER_SYSTEM } from '$lib/config/config';
   import { ResourceHelper } from '$lib/utils/ResourceHelper.js';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection.js';
-  import { createCategorizedStore, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
+  import { categoryTitle, createCategorizedStore, defaultResourceConfig, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
   import { unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
   import { batchedWhile } from '$lib/stores/batchedWhile';
@@ -66,7 +66,9 @@
   let patientStore: Record<string, CategorizedResource>;
   let patientBadgeColor: string = 'danger';
   let patientCount: number = 0;
-  $: patientStore = $categorizedResourceStore?.['Patient'];
+  // The category Patient resources land in, as the default categorizer assigns it
+  const PATIENT_CATEGORY = defaultResourceConfig['Patient']?.category ?? 'Patient';
+  $: patientStore = $categorizedResourceStore?.[PATIENT_CATEGORY];
   $: patientCount = patientStore ? Object.keys(patientStore).length : 0;
   $: patientBadgeColor = patientCount > 1 ? 'danger' : 'secondary';
 
@@ -147,8 +149,8 @@
           on:toggle={(event) => { userOpen[category] = event.detail; }}
         >
           <span slot="header">
-            {category}
-            {#if category === 'Patients'}
+            {categoryTitle(category)}
+            {#if category === PATIENT_CATEGORY}
               <Badge class="mx-1" color={patientBadgeColor}>
                 {patientCount}
               </Badge>
