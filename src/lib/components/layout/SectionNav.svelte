@@ -236,11 +236,42 @@
     }
   }
 
+  // A list the user is pointing at, or has just scrolled, stays where they put it. Otherwise a
+  // scroll that runs past the end of the list carries on into the page, changes the active
+  // section, and the list jumps back to show it.
+  const USER_HOLD_MS = 1500;
+  const lastUsed = new WeakMap<HTMLElement, number>();
+  const hovered = new WeakSet<HTMLElement>();
+
+  function holdWhileUsed(node: HTMLElement) {
+    const used = () => lastUsed.set(node, performance.now());
+    // Mouse only: a touch's pointer leaves when the finger lifts, so the time above covers touch
+    const enter = (event: PointerEvent) => { if (event.pointerType === 'mouse') hovered.add(node); };
+    const leave = () => hovered.delete(node);
+    node.addEventListener('wheel', used, { passive: true });
+    node.addEventListener('touchmove', used, { passive: true });
+    node.addEventListener('keydown', used);
+    node.addEventListener('pointerenter', enter);
+    node.addEventListener('pointerleave', leave);
+    return {
+      destroy() {
+        node.removeEventListener('wheel', used);
+        node.removeEventListener('touchmove', used);
+        node.removeEventListener('keydown', used);
+        node.removeEventListener('pointerenter', enter);
+        node.removeEventListener('pointerleave', leave);
+      }
+    };
+  }
+
+  const inUse = (list: HTMLElement | undefined) =>
+    !!list && (hovered.has(list) || performance.now() - (lastUsed.get(list) ?? -Infinity) < USER_HOLD_MS);
+
   // Follow the active section as the page scrolls (after the DOM has marked the new item current)
   $: if (activeElement !== undefined && typeof window !== 'undefined') {
     tick().then(() => {
-      revealActive(navList, scrollBehavior());
-      revealActive(menuList, scrollBehavior());
+      if (!inUse(navList)) revealActive(navList, scrollBehavior());
+      if (!inUse(menuList)) revealActive(menuList, scrollBehavior());
     });
   }
   // The pill's menu is built when opened: start it already showing the active entry
@@ -265,7 +296,7 @@
 
 {#if !single}
 <nav class="section-nav" class:signed-in={signedIn} class:inset aria-label={label}>
-  <ul class="section-nav-list list-unstyled mb-0" use:scrollFade bind:this={navList}>
+  <ul class="section-nav-list list-unstyled mb-0" use:scrollFade use:holdWhileUsed bind:this={navList}>
     {#each sections as { title, element, count }}
       <li>
         <button
@@ -314,7 +345,7 @@
     {:else}
     {#if open}
       <div class="section-nav-menu shadow rounded-4" id={menuId}>
-        <ul class="section-nav-list list-unstyled mb-0" use:scrollFade bind:this={menuList}>
+        <ul class="section-nav-list list-unstyled mb-0" use:scrollFade use:holdWhileUsed bind:this={menuList}>
           {#each sections as { title, element, count }}
             <li>
               <button
