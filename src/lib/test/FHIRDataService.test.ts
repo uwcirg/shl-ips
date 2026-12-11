@@ -556,6 +556,9 @@ describe('FHIRDataService', () => {
       await until(() => ids().includes('obs-1'));
 
       expect(get(service.syncProgress)).toEqual({ total: 1, done: 0, inProgress: 0.25 });
+      // The dataset's own status carries the same estimate
+      const datasetStatus = () => get(get(service.userResources).labs.upload['src-1'].status) as any;
+      expect(datasetStatus()).toMatchObject({ state: StateManager.State.LOADING, progress: 0.25 });
 
       answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
       await until(() => state() === StateManager.State.IDLE);

@@ -359,19 +359,21 @@ export class FHIRDataService {
     let pagesIn = 0;
     const onPage = (page: Resource[]) => {
       pagesIn++;
-      this.reportSyncProgress(`${category}|${method}|${source}`, 1 - PAGE_PROGRESS_REMAINING ** pagesIn);
-      if (!showPagesAsTheyArrive) return;
-      if (!live) {
+      const progress = 1 - PAGE_PROGRESS_REMAINING ** pagesIn;
+      this.reportSyncProgress(`${category}|${method}|${source}`, progress);
+      if (showPagesAsTheyArrive && !live) {
         // Start from the seed Patient so the dataset keeps its tags whatever the first page holds;
         // the copy of it that $everything returns has the same content and is dropped as a duplicate
         live = new ResourceCollection([seedPatient, ...page]);
         // Still LOADING once on screen, so waitForDatasetToLoad and deletes treat it as partial
         status = this.addDatasetToUserResources(live, StateManager.State.LOADING).status;
-      } else {
-        live.addResources(page);
+      } else if (showPagesAsTheyArrive) {
+        live!.addResources(page);
         // Pages such as data/manage read collections through userResources, so tell them it changed
         this.userResources.update((categoryMap) => ({ ...categoryMap }));
       }
+      // The dataset's own status carries its progress too, for views of a single dataset
+      status.set({ state: StateManager.State.LOADING, progress });
     };
     try {
       const resources = await this.fetchDatasetResources(`Patient/${seedPatient.id}`, onPage);

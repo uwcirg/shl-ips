@@ -221,7 +221,8 @@ export interface IResourceCollection {
 import { State } from '$lib/utils/StateManager';
 export type Status =
   | { state: typeof State.IDLE; }
-  | { state: typeof State.LOADING; message?: string }
+  // progress: how far along loading is, from 0 to 1, when that can be estimated
+  | { state: typeof State.LOADING; message?: string; progress?: number }
   | { state: typeof State.ERROR; message?: string; error?: Error }
   | { state: typeof State.SYNCED; timestamp: Date };
 
