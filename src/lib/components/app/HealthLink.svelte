@@ -29,7 +29,7 @@
   import { goto } from '$app/navigation';
   import type { Writable } from 'svelte/store';
   import type { SHLClient } from '$lib/utils/managementClient';
-  import type { SHLAdminParams, AccessLogEntry, EventLogEntry } from '$lib/utils/types';
+  import type { SHLAdminParams, ActivityEntry } from '$lib/utils/types';
   import { INSTANCE_CONFIG } from '$lib/config/instance_config';
   import { generate } from "text-to-image";
   import type { ToastStore } from '$lib/stores/toast';
@@ -71,7 +71,7 @@
   let showActive: boolean;
   let linkNotFound: boolean = false;
 
-  type ActivityEntry = { timestamp: string; description: string; kind: 'access' | 'change' };
+  type ActivityItem = { timestamp: string; description: string; kind: 'access' | 'change' };
 
   function describeHistory(action: string = '', details: string = ''): string {
     const withDetails = (text: string, suffix = '') => (details ? `${text}: ${details}` : `${text}${suffix}`);
@@ -93,27 +93,28 @@
     }
   }
   const ACTIVITY_LIMIT = 10;
-  let activity: ActivityEntry[] = [];
+  let activity: ActivityItem[] = [];
   let activityError = false;
   let activityLoading = true;
 
   async function loadActivity() {
     activityLoading = true;
     try {
-      const accessLog: AccessLogEntry[] = await shlClient.getAccessLog(shl.id, 'other', ACTIVITY_LIMIT);
-      const history: EventLogEntry[] = await shlClient.getHistory(shl.id, ACTIVITY_LIMIT);
-      activity = [
-        ...accessLog.map((e) => ({
-          timestamp: e.accessTime,
-          kind: 'access' as const,
-          description: e.recipient ? `Accessed by ${e.recipient}` : 'Accessed'
-        })),
-        ...history.map((e) => ({
-          timestamp: e.time,
-          kind: 'change' as const,
-          description: describeHistory(e.eventType, e.detail)
-        }))
-      ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      // Views by others and changes to the link, newest first. The owner's own views are left out.
+      const entries: ActivityEntry[] = await shlClient.getActivity({ shlId: shl.id, limit: ACTIVITY_LIMIT });
+      activity = entries.map((e) =>
+        e.kind === 'access'
+          ? {
+              timestamp: e.time,
+              kind: 'access' as const,
+              description: e.recipient ? `Accessed by ${e.recipient}` : 'Accessed'
+            }
+          : {
+              timestamp: e.time,
+              kind: 'change' as const,
+              description: describeHistory(e.eventType, e.detail)
+            }
+      );
       activityError = false;
     } catch (e) {
       console.error(e);

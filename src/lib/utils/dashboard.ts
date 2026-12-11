@@ -5,7 +5,7 @@
  */
 import { CATEGORIES, METHODS } from '$lib/config/tags';
 import { isPatientCollection, isProviderCollection } from '$lib/utils/resourceCollectionUtils';
-import type { SHLAdminParams } from '$lib/utils/types';
+import type { ActivityEntry, SHLAdminParams } from '$lib/utils/types';
 
 // A summary is "expiring soon" when it expires within this many days
 export const EXPIRING_SOON_DAYS = 7;
@@ -225,6 +225,79 @@ export function getRecentShls(
     })
     .slice(0, count)
     .map(({ shl, index }) => ({ shl, index }));
+}
+
+// Lifecycle events the user doesn't cause themselves, which are worth showing in their activity
+// feed. The server doesn't say who caused an event, so events the user may have made (label,
+// expiry or content changes, deactivating a link) are left out: they already know about those.
+const DASHBOARD_ACTIVITY_EVENTS = ['expired'];
+
+export interface DashboardActivity {
+  // The entry's time, for keying and ordering
+  time: string;
+  shlId: string;
+  icon: string;
+  // e.g. "“For Dr. Lee” viewed by Dr. Lee's office"
+  text: string;
+  // e.g. "2 hours ago"
+  when: string;
+}
+
+/**
+ * The newest entries for the dashboard's activity feed, described for showing: views of the
+ * user's summaries by others, and events the user didn't cause (see DASHBOARD_ACTIVITY_EVENTS).
+ * Entries for summaries not in `shls` (deleted ones, say) are left out, since there is nothing
+ * to show or link to for them.
+ */
+export function getDashboardActivity(
+  entries: ActivityEntry[],
+  shls: SHLAdminParams[],
+  count: number,
+  now: Date
+): DashboardActivity[] {
+  const labels = new Map(shls.map((shl, index) => [shl.id, getShlLabel(shl, index)]));
+  const activity: DashboardActivity[] = [];
+  for (const entry of entries) {
+    if (activity.length >= count) break;
+    const label = labels.get(entry.shlId);
+    if (label === undefined) continue;
+    const when = formatTimeAgo(new Date(entry.time), now);
+    if (entry.kind === 'access') {
+      if (entry.isOwner) continue;
+      activity.push({
+        time: entry.time,
+        shlId: entry.shlId,
+        icon: 'eye',
+        text: entry.recipient ? `“${label}” viewed by ${entry.recipient}` : `“${label}” viewed`,
+        when
+      });
+    } else if (DASHBOARD_ACTIVITY_EVENTS.includes(entry.eventType)) {
+      activity.push({
+        time: entry.time,
+        shlId: entry.shlId,
+        icon: 'hourglass-bottom',
+        text: `“${label}” expired`,
+        when
+      });
+    }
+  }
+  return activity;
+}
+
+// How long ago something happened, e.g. "just now", "5 minutes ago", "yesterday", "3 days ago";
+// a date for anything a month or more ago
+export function formatTimeAgo(time: Date, now: Date): string {
+  const elapsedMs = now.getTime() - time.getTime();
+  if (isNaN(elapsedMs)) return '';
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 1) return 'just now';
+  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (minutes < 60) return relative.format(-minutes, 'minute');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return relative.format(-hours, 'hour');
+  const days = Math.floor(hours / 24);
+  if (days < 30) return relative.format(-days, 'day');
+  return formatDay(time);
 }
 
 function formatDay(date: Date): string {
