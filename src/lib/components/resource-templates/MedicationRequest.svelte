@@ -43,6 +43,12 @@
   <br>
 {/if}
 
+{#each resource.reasonReference ?? [] as reason}
+  {#if reason.display}
+    Reason: {reason.display}<br>
+  {/if}
+{/each}
+
 <Dosage dosages={resource.dosageInstruction} />
 
 {#if resource.authoredOn}

@@ -43,9 +43,11 @@
   <br>
 {/if}
 
-{#if resource.reasonReference?.[0].display}
-  {resource.reasonReference?.[0].display}<br>
-{/if}
+{#each resource.reasonReference ?? [] as reason}
+  {#if reason.display}
+    Reason: {reason.display}<br>
+  {/if}
+{/each}
 
 {#if resource.medicationCodeableConcept?.coding?.filter((c) => c.system === "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips").length === 0 }
   <Dosage dosages={resource.dosage} />
