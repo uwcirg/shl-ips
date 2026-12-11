@@ -26,7 +26,7 @@
   const COUNT = 3;
   // How many activity entries to show, and how many to fetch to find them: some fetched entries
   // aren't shown (the user's own changes, or ones for deleted summaries)
-  const ACTIVITY_COUNT = 3;
+  const ACTIVITY_COUNT = 5;
   const ACTIVITY_FETCH_LIMIT = 20;
 
   export let links: DashboardLinks;
@@ -111,7 +111,7 @@
           </DashboardActionButton>
         {/each}
       </div>
-      <p class="small text-body-secondary mt-3 mb-2">Recent activity</p>
+      <p class="small text-body-secondary mt-3 mb-2">Sharing activity</p>
       {#if activityStatus === 'pending'}
         <div class="text-body-secondary">
           <LoadingDots label="Loading recent activity" />
