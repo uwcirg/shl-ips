@@ -14,12 +14,12 @@ lives on the resource, so every appearance of it stays in sync.
 
 import type { CategorizedResource } from '$lib/stores/categorizedResources';
 import type { ReferenceIndex } from '$lib/utils/referenceIndex';
-import type { DeviceUseStatement, DiagnosticReport, Encounter, Observation } from 'fhir/r4';
+import type { DeviceUseStatement, DiagnosticReport, Encounter, MedicationAdministration, MedicationRequest, MedicationStatement, Observation } from 'fhir/r4';
 import {
   buildObservationPanels,
   buildObservationSeries,
+  chartScalesFor,
   getCodeLabel,
-  getDisplayUnit,
   type ChartLine
 } from '$lib/utils/observationSparkline';
 
@@ -55,41 +55,101 @@ export interface Grouper<T = unknown> {
 export const unitItems = (unit: DisplayUnit): CategorizedResource[] =>
   unit.kind === 'single' ? [unit.item] : unit.members;
 
+// A key that stays with a unit as the list around it changes, for keyed {#each} blocks. A resource
+// has at most one standalone row, and a group's key is unique within its grouper.
+export const unitKey = (unit: DisplayUnit): string =>
+  unit.kind === 'single' ? `single:${unit.item.rh.tempId}` : `${unit.groupType}:${unit.key}`;
+
 export const OBSERVATION_SERIES = 'observationSeries';
 
 export interface ObservationSeriesData {
-  lines: ChartLine[]; // one line for a plain value series, one per component for a panel
+  // One line per unit scale (at most two) for a plain value series, one per component for a panel.
+  // A series' members can include points that are in neither scale, which have no point on a line.
+  lines: ChartLine[];
 }
 
-// Observations with a numeric value that share a code and unit with at least one other
-// Observation become a series. Panels (e.g. blood pressure) whose numeric values live in
+// Observations with a numeric value that share a code with at least one other Observation become
+// a series. Values in different units are charted on separate scales. Panels (e.g. blood pressure) whose numeric values live in
 // components group by panel code, with one line per component. Sources are merged; each
 // point carries its source.
 export const observationSeriesGrouper: Grouper<ObservationSeriesData> = {
   type: OBSERVATION_SERIES,
-  group(items) {
+  group: (items) => observationChartGroups(items)
+};
+
+// The charts that observationSeriesGrouper makes, also used to tell which Observations are in one
+function observationChartGroups(items: CategorizedResource[]): GroupResult<ObservationSeriesData>[] {
+  const byTempId = new Map(items.map(item => [item.rh.tempId, item]));
+  const seriesItems = items.map(item => ({ id: item.rh.tempId, resource: item.rh.resource, source: item.source }));
+  const results: GroupResult<ObservationSeriesData>[] = [];
+
+  for (const [key, series] of buildObservationSeries(seriesItems)) {
+    if (series.length < 2) continue;
+    // Without a unit used by more than one observation there is nothing to chart
+    const scales = chartScalesFor(series);
+    if (scales.length === 0) continue;
+    const members = series.map(point => byTempId.get(point.id)!);
+    const first = members[0].rh.resource as Observation;
+    const label = getCodeLabel(first.code);
+    const lines: ChartLine[] = scales.map((scale, axis) => ({
+      key: `${key}|${scale.unit}`,
+      label,
+      unit: scale.unitLabel,
+      axis,
+      points: scale.points
+    }));
+    results.push({ key, members, data: { lines } });
+  }
+
+  for (const [key, panel] of buildObservationPanels(seriesItems)) {
+    // Components in different units can't share one axis, so leave those as single rows
+    if (panel.memberIds.size < 2 || panel.unitCodes.size > 1) continue;
+    const members = [...panel.memberIds].map(id => byTempId.get(id)!);
+    results.push({ key: `panel:${key}`, members, data: { lines: panel.lines } });
+  }
+  return results;
+}
+
+export const OBSERVATION_MEMBERS = 'observationMembers';
+
+export interface ObservationMembersData {
+  parent: CategorizedResource;
+  members: CategorizedResource[]; // the referenced Observations, in the parent's own hasMember order
+  unresolved: string[];           // display text of members that couldn't be resolved
+}
+
+// An Observation that points at others with hasMember (e.g. a panel or battery) plus the
+// Observations it references, which are shown under it. The parent is the anchor, so the group sorts
+// and categorizes as the parent. An Observation that is already in a chart keeps that display, and a
+// parent none of whose members resolve stays a single row.
+export const observationMembersGrouper: Grouper<ObservationMembersData> = {
+  type: OBSERVATION_MEMBERS,
+  group(items, index) {
     const byTempId = new Map(items.map(item => [item.rh.tempId, item]));
-    const seriesItems = items.map(item => ({ id: item.rh.tempId, resource: item.rh.resource, source: item.source }));
-    const results: GroupResult<ObservationSeriesData>[] = [];
-
-    for (const [key, series] of buildObservationSeries(seriesItems)) {
-      if (series.length < 2) continue;
-      const members = series.map(point => byTempId.get(point.id)!);
-      const first = members[0].rh.resource as Observation;
-      const line: ChartLine = {
-        key,
-        label: getCodeLabel(first.code),
-        unit: getDisplayUnit(first.valueQuantity),
-        points: series
-      };
-      results.push({ key, members, data: { lines: [line] } });
-    }
-
-    for (const [key, panel] of buildObservationPanels(seriesItems)) {
-      // Components in different units can't share one axis, so leave those as single rows
-      if (panel.memberIds.size < 2 || panel.unitCodes.size > 1) continue;
-      const members = [...panel.memberIds].map(id => byTempId.get(id)!);
-      results.push({ key: `panel:${key}`, members, data: { lines: panel.lines } });
+    const charted = new Set(observationChartGroups(items).flatMap(result => result.members.map(m => m.rh.tempId)));
+    const results: GroupResult<ObservationMembersData>[] = [];
+    for (const item of items) {
+      if (item.rh.resource.resourceType !== 'Observation' || charted.has(item.rh.tempId)) continue;
+      const hasMember = (item.rh.resource as Observation).hasMember ?? [];
+      const members = new Map<string, CategorizedResource>();
+      const unresolved: string[] = [];
+      for (const ref of hasMember) {
+        const target = ref.reference ? index.resolve(ref.reference, item.source) : undefined;
+        const resolved = target ? byTempId.get(target.rh.tempId) : undefined;
+        if (resolved?.rh.resource.resourceType === 'Observation') {
+          members.set(resolved.rh.tempId, resolved);
+        } else if (ref.display) {
+          unresolved.push(ref.display);
+        }
+      }
+      if (members.size === 0) continue;
+      const memberItems = [...members.values()];
+      results.push({
+        key: `members:${item.rh.tempId}`,
+        members: [item, ...memberItems],
+        anchor: item,
+        data: { parent: item, members: memberItems, unresolved }
+      });
     }
     return results;
   }
@@ -132,6 +192,43 @@ export const diagnosticReportGrouper: Grouper<DiagnosticReportData> = {
         members: [item, ...resultItems],
         anchor: item,
         data: { report: item, results: resultItems, unresolved }
+      });
+    }
+    return results;
+  }
+};
+
+export const MEDICATION = 'medication';
+
+// The resource types that point at a Medication with medicationReference
+export type MedicationParent = MedicationStatement | MedicationRequest | MedicationAdministration;
+const MEDICATION_PARENT_TYPES = new Set(['MedicationStatement', 'MedicationRequest', 'MedicationAdministration']);
+
+export interface MedicationData {
+  parent: CategorizedResource;     // the MedicationStatement, MedicationRequest or MedicationAdministration
+  medication: CategorizedResource;
+}
+
+// A MedicationStatement, MedicationRequest or MedicationAdministration plus the Medication it
+// references. The parent is the anchor: it carries the clinical record (status, dosage, dates), so
+// the group sorts and is categorized as it. A Medication shared by several is shown under each.
+// Ones whose medication can't be resolved (a contained one, or only a code) stay single rows.
+export const medicationGrouper: Grouper<MedicationData> = {
+  type: MEDICATION,
+  group(items, index) {
+    const byTempId = new Map(items.map(item => [item.rh.tempId, item]));
+    const results: GroupResult<MedicationData>[] = [];
+    for (const item of items) {
+      if (!MEDICATION_PARENT_TYPES.has(item.rh.resource.resourceType)) continue;
+      const reference = (item.rh.resource as MedicationParent).medicationReference?.reference;
+      const target = reference ? index.resolve(reference, item.source) : undefined;
+      const medication = target ? byTempId.get(target.rh.tempId) : undefined;
+      if (medication?.rh.resource.resourceType !== 'Medication') continue;
+      results.push({
+        key: `medication:${item.rh.tempId}`,
+        members: [item, medication],
+        anchor: item,
+        data: { parent: item, medication }
       });
     }
     return results;
@@ -233,6 +330,8 @@ export const encounterGrouper: Grouper<EncounterData> = {
 export const defaultGroupers: Grouper[] = [
   diagnosticReportGrouper,
   observationSeriesGrouper,
+  observationMembersGrouper,
+  medicationGrouper,
   deviceUseStatementGrouper,
   encounterGrouper
 ];

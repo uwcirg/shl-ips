@@ -255,29 +255,40 @@ export function getFHIRDateAndPrecision(resource: Resource, prefix: string, pati
   return null;
 }
 
-// For machine-readable content, use the reference in the Composition.section.entry to retrieve resource from Bundle
-export function getEntry(entries: Array<BundleEntry>, reference: string) {
-  let result;
-  if (!entries) {
-    return result;
-  }
-  for (let entry of entries) {
-    if (entry.fullUrl?.includes(reference)) {
-      return entry.resource;
-    } else {
-      // Attempt to match based on resource and uuid
-      let splitReference = reference.split('/');
-      let referenceId = splitReference[splitReference.length - 1];
-      if (entry.resource?.id?.includes(referenceId)) {
-        return entry.resource;
-      }
-    }
-  }
+// The type and id a relative or absolute reference points at, ignoring any version, e.g.
+// "Medication/123" or "https://example.org/fhir/Medication/123/_history/2" -> ["Medication", "123"].
+// Undefined for a reference with no type, such as "urn:uuid:..." or a contained "#id".
+function referenceTypeId(reference: string): [string, string] | undefined {
+  const match = reference.match(/(?:^|\/)([A-Z][A-Za-z]+)\/([^/]+)(?:\/_history\/[^/]+)?$/);
+  return match ? [match[1], match[2]] : undefined;
+}
 
-  if (!result) {
-    console.log(`missing reference ${reference}`);
+// Finds the resource a reference points at among a set of entries, e.g. a Composition.section.entry
+// in a Bundle. An entry matches when its fullUrl is the reference or names the same type and id, or
+// when its resource has that type and id. Matching is exact: a reference never matches a resource of
+// another type, or one whose id merely contains the referenced id.
+export function getEntry(entries: Array<BundleEntry>, reference: string) {
+  if (!entries || !reference) {
+    return undefined;
   }
-  return result;
+  const typeId = referenceTypeId(reference);
+  const sameTypeId = (other: [string, string] | undefined) =>
+    !!typeId && !!other && other[0] === typeId[0] && other[1] === typeId[1];
+
+  const byFullUrl = entries.find(entry =>
+    entry.fullUrl && (entry.fullUrl === reference || sameTypeId(referenceTypeId(entry.fullUrl)))
+  );
+  if (byFullUrl) {
+    return byFullUrl.resource;
+  }
+  const byResource = typeId && entries.find(entry =>
+    sameTypeId(entry.resource && [entry.resource.resourceType, entry.resource.id ?? ''])
+  );
+  if (byResource) {
+    return byResource.resource;
+  }
+  console.log(`missing reference ${reference}`);
+  return undefined;
 };
 
 export function download(filename:string, text:string) {

@@ -3,12 +3,15 @@
   import { Badge } from '@sveltestrap/sveltestrap';
   import type { Goal } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
+  import DateLine from '$lib/components/resource-templates/DateLine.svelte';
+  import StatusBadge from '$lib/components/resource-templates/StatusBadge.svelte';
 
   export let content: ResourceTemplateParams<Goal>;
 
   let startDate = '??';
   let dueDate = '??';
   let resource: Goal;
+  let lifecycleShown = false;
   $: if (content) {
     resource = content.resource;
     // Extract start and due dates
@@ -31,22 +34,21 @@
   }
 </script>
 
-<!-- Display resource type and lifecycle status -->
-<Badge color="primary">
-  {resource.lifecycleStatus}
-</Badge>
+<!-- Display lifecycle status, unless it is the usual active -->
+<StatusBadge status={resource.lifecycleStatus} bind:visible={lifecycleShown} />
 
 <!-- Display priority if available -->
 {#if resource.priority}
   <Badge color="primary">
-    priority:
+    priority: 
     {#if resource.priority.text}
       {resource.priority.text}
     {:else if resource.priority.coding}
       {#each resource.priority.coding as code}
-        {code.system} : {code.code}
         {#if code.display}
-          ({code.display})
+          {code.display.toLowerCase()}
+        {:else if code.code}
+          {code.code.toLowerCase()}
         {/if}
       {/each}
     {/if}
@@ -56,21 +58,21 @@
 <!-- Display achievementStatus if available -->
 {#if resource.achievementStatus}
   <Badge color="primary">
-    achievement:
     {#if resource.achievementStatus.text}
       {resource.achievementStatus.text}
     {:else if resource.achievementStatus.coding}
       {#each resource.achievementStatus.coding as status}
-        {status.system} : {status.code}
         {#if status.display}
-          ({status.display})
+          {status.display.toLowerCase()}
+        {:else if status.code}
+          {status.code.toLowerCase()}
         {/if}
       {/each}
     {/if}
   </Badge>
 {/if}
 
-{#if resource.priority || resource.achievementStatus}
+{#if lifecycleShown || resource.priority || resource.achievementStatus}
   <br>
 {/if}
 
@@ -82,18 +84,15 @@
     {#each resource.description.coding as code}
       {code.system} : {code.code}
       {#if code.display}
-        <strong>({code.display})</strong>
+        <strong>{code.display}</strong>
+      {:else if code.code}
+        <strong>{code.code}</strong>
       {/if}
     {/each}
   {/if}
-{:else}
-  <em>No Description Provided</em>
 {/if}
 
 <!-- Display timeline -->
-<br>
-{#if startDate === '??' && dueDate === '??'}
-  <em>No timeline available.</em>
-{:else}
-  <strong>Timeline:</strong> {startDate} ➔ {dueDate}
+{#if startDate !== '??' || dueDate !== '??'}
+  <DateLine>{startDate} ➔ {dueDate}</DateLine>
 {/if}

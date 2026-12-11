@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { Badge } from '@sveltestrap/sveltestrap';
-  import type { BundleEntry, Medication, MedicationStatement } from "fhir/r4";
+  import type { BundleEntry, MedicationStatement } from "fhir/r4";
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
-  import Date from '$lib/components/resource-templates/Date.svelte';
+  import DateLine from '$lib/components/resource-templates/DateLine.svelte';
   import Dosage from '$lib/components/resource-templates/Dosage.svelte';
-  import MedicationTemplate from '$lib/components/resource-templates/Medication.svelte';
-  import { getEntry, choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
+  import MedicationTemplate, { resolveMedication } from '$lib/components/resource-templates/Medication.svelte';
+  import StatusBadge from '$lib/components/resource-templates/StatusBadge.svelte';
+  import { choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
   import type { ResourceTemplateParams } from '$lib/utils/types';
 
   export let content: ResourceTemplateParams<MedicationStatement>; // Define a prop to pass the data to the component
@@ -13,28 +13,10 @@
   let resource: MedicationStatement;
   $: if (content) resource = content.resource;
 
-  let medication: Medication | undefined;
-
-  $: {
-    if (resource) {
-      if (resource.medicationReference) {
-        if (resource.contained?.[0]?.resourceType === 'Medication') {
-          // If the medication is contained in the resource
-          medication = resource.contained[0];
-        } else if (resource.medicationReference?.reference) {
-          // If the medication is referenced
-          medication = getEntry(content.entries as BundleEntry[], resource.medicationReference.reference) as Medication;
-        }
-      }
-    }
-  }
+  $: medication = resolveMedication(resource, content.entries as BundleEntry[]);
 </script>
 
-{#if resource.status}
-  <Badge color={resource.status === "unknown" || resource.status === "stopped" ? "secondary" : "primary"}>
-    {resource.status}
-  </Badge><br>
-{/if}
+<StatusBadge status={resource.status} br />
 
 {#if resource.medicationCodeableConcept}
   <CodeableConcept codeableConcept={resource.medicationCodeableConcept} />
@@ -47,14 +29,16 @@
   <br>
 {/if}
 
-{#if resource.reasonReference?.[0].display}
-  {resource.reasonReference?.[0].display}<br>
-{/if}
+{#each resource.reasonReference ?? [] as reason}
+  {#if reason.display}
+    Reason: {reason.display}<br>
+  {/if}
+{/each}
 
 {#if resource.medicationCodeableConcept?.coding?.filter((c) => c.system === "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips").length === 0 }
   <Dosage dosages={resource.dosage} />
 {/if}
 
 {#if hasChoiceDTField("effective", resource)}
-  Effective: <Date fields={choiceDTFields("effective", resource)} />
+  <DateLine label="Effective" fields={choiceDTFields("effective", resource)} />
 {/if}

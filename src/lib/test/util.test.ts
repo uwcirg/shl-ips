@@ -252,6 +252,39 @@ describe('getEntry', () => {
     const entries = [{ resource: { resourceType: 'Observation', id: 'zzz' } }] as any;
     expect(getEntry(entries, 'Observation/does-not-exist')).toBeUndefined();
   });
+
+  it('does not match a resource whose id only contains the referenced id', () => {
+    const entries = [
+      { resource: { resourceType: 'Medication', id: '41234' } },
+      { resource: { resourceType: 'Medication', id: '123' } }
+    ] as any;
+    expect(getEntry(entries, 'Medication/123')).toEqual({ resourceType: 'Medication', id: '123' });
+  });
+
+  it('does not match a resource of another type with the same id', () => {
+    const entries = [
+      { resource: { resourceType: 'Observation', id: '123' } },
+      { resource: { resourceType: 'Medication', id: '123' } }
+    ] as any;
+    expect(getEntry(entries, 'Medication/123')).toEqual({ resourceType: 'Medication', id: '123' });
+    expect(getEntry([entries[0]], 'Medication/123')).toBeUndefined();
+  });
+
+  it('matches absolute and versioned references by type and id', () => {
+    const entries = [
+      { fullUrl: 'https://example.org/fhir/Medication/123', resource: { resourceType: 'Medication', id: '123' } }
+    ] as any;
+    expect(getEntry(entries, 'Medication/123')).toEqual({ resourceType: 'Medication', id: '123' });
+    expect(getEntry(entries, 'Medication/123/_history/2')).toEqual({ resourceType: 'Medication', id: '123' });
+    expect(getEntry([{ resource: entries[0].resource }] as any, 'https://other.org/fhir/Medication/123'))
+      .toEqual({ resourceType: 'Medication', id: '123' });
+  });
+
+  it('matches a urn: reference only by an exactly equal fullUrl', () => {
+    const entries = [{ fullUrl: 'urn:uuid:123-456', resource: { resourceType: 'Patient', id: '123' } }] as any;
+    expect(getEntry(entries, 'urn:uuid:123')).toBeUndefined();
+    expect(getEntry(entries, 'urn:uuid:123-456')).toEqual({ resourceType: 'Patient', id: '123' });
+  });
 });
 
 describe('getReferences', () => {

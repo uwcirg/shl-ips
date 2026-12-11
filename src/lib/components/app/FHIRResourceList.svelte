@@ -18,7 +18,7 @@
   import { ResourceHelper } from '$lib/utils/ResourceHelper.js';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection.js';
   import { createCategorizedStore, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
-  import type { DisplayUnit } from '$lib/stores/displayUnits';
+  import { unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
 
   export let resourceCollection: ResourceCollection;
@@ -124,7 +124,7 @@
   {@const allDataAsBundleEntries = Object.values($categorizedResourceStore).map(types => Object.values(types)).flat().map(cr => ({ resource: cr.rh.resource }))}
   {#if sections || sections === undefined && Object.keys($categorizedResourceStore).length > 1}
   <Accordion stayOpen class="w-100">
-    {#each Object.keys($unitsStore) as category}
+    {#each Object.keys($unitsStore) as category (category)}
       {#if $unitsStore[category].length > 0}
         {@const items = categoryItems($unitsStore[category])}
         {@const includedCount = items.filter((item) => item.rh.include).length}
@@ -144,7 +144,7 @@
               </Badge>
             {/if}
           </span>
-          {#each $unitsStore[category] as unit, index}
+          {#each $unitsStore[category] as unit, index (unitKey(unit))}
             <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
               <Col class="overflow-auto justify-content-center align-items-center">
                 <UnitDisplay {unit} entries={allDataAsBundleEntries} advanced={$mode === 'advanced'} onView={setJson} />
@@ -178,7 +178,7 @@
         class="resource-content bg-body border rounded p-3 w-100"
         style={scroll ? 'overflow: auto; max-height: 65vh' : ''}
       >
-        {#each allResources as unit, index}
+        {#each allResources as unit, index (unitKey(unit))}
           <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
             <Col class="overflow-auto justify-content-center align-items-center">
               <UnitDisplay {unit} entries={allDataAsBundleEntries} advanced={$mode === 'advanced'} onView={setJson} />

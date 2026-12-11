@@ -14,6 +14,7 @@ import Goal from '$lib/components/resource-templates/Goal.svelte';
 import Immunization from '$lib/components/resource-templates/Immunization.svelte';
 import Location from '$lib/components/resource-templates/Location.svelte';
 import Medication from '$lib/components/resource-templates/Medication.svelte';
+import MedicationAdministration from '$lib/components/resource-templates/MedicationAdministration.svelte';
 import MedicationRequest from '$lib/components/resource-templates/MedicationRequest.svelte';
 import MedicationStatement from '$lib/components/resource-templates/MedicationStatement.svelte';
 import Observation from '$lib/components/resource-templates/Observation.svelte';
@@ -23,6 +24,8 @@ import Practitioner from '$lib/components/resource-templates/Practitioner.svelte
 import Procedure from '$lib/components/resource-templates/Procedure.svelte';
 import QuestionnaireResponse from '$lib/components/resource-templates/QuestionnaireResponse.svelte';
 import ObservationGroup from '$lib/components/resource-templates/ObservationGroup.svelte';
+import ObservationMembersGroup from '$lib/components/resource-templates/ObservationMembersGroup.svelte';
+import MedicationGroup from '$lib/components/resource-templates/MedicationGroup.svelte';
 import DiagnosticReportGroup from '$lib/components/resource-templates/DiagnosticReportGroup.svelte';
 import DeviceUseStatementGroup from '$lib/components/resource-templates/DeviceUseStatementGroup.svelte';
 import EncounterGroup from '$lib/components/resource-templates/EncounterGroup.svelte';
@@ -158,6 +161,11 @@ export const RESOURCE_CONFIG: Record<string, any> = {
       category: 'Medications',
       component: Medication,
     },
+    'MedicationAdministration': {
+      category: 'Medications',
+      component: MedicationAdministration,
+      sortFields: ['effective']
+    },
     'MedicationRequest': {
       category: 'Medications',
       component: MedicationRequest,
@@ -227,6 +235,8 @@ export const isUtilityResourceType = (resourceType: string) => UTILITY_RESOURCE_
 // Unlike RESOURCE_CONFIG these take `unit` rather than `content`.
 export const GROUP_COMPONENTS: Record<string, ComponentType> = {
   observationSeries: ObservationGroup,
+  observationMembers: ObservationMembersGroup,
+  medication: MedicationGroup,
   diagnosticReport: DiagnosticReportGroup,
   deviceUseStatement: DeviceUseStatementGroup,
   encounter: EncounterGroup,
