@@ -488,6 +488,94 @@ describe('FHIRDataService', () => {
 
       await expect(service.fetchDatasetFromPatientReference('Patient/ds-1')).rejects.toThrow(/FHIR request failed/);
     });
+
+    describe('fetching references $everything left out', () => {
+      const EVERYTHING = `${BASE}/Patient/ds-1/$everything?_count=1000`;
+      // A collection keeps one copy of resources that differ only by id and references, so each
+      // request's reference carries a display too
+      const request = (id: string, medication: string, extra: Record<string, unknown> = {}) => ({
+        resourceType: 'MedicationRequest', id, status: 'active', intent: 'order',
+        subject: { reference: 'Patient/ds-1' },
+        medicationReference: { reference: `Medication/${medication}`, display: `${id} ${medication}` },
+        ...extra
+      });
+      const medication = (id: string, extra: Record<string, unknown> = {}) =>
+        ({ resourceType: 'Medication', id, code: { text: id }, ...extra });
+
+      // Answers each URL from responses; any other request fails the test
+      function serve(responses: Record<string, unknown>) {
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url in responses) return responses[url];
+          throw new Error(`unexpected request: ${url}`);
+        });
+      }
+      const ids = (collection: ResourceCollection) => collection.getFHIRResources().map((r: any) => r.id).sort();
+
+      it('searches for missing referenced resources by type and _id', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [
+            { resource: request('mr1', 'm1', { requester: { reference: 'Practitioner/p1' } }) },
+            { resource: request('mr2', 'm2') },
+            { resource: request('mr3', 'm3') },
+            { resource: medication('m3') }
+          ] }),
+          [`${BASE}/Medication?_id=m1,m2&_count=2`]: jsonResponse({ entry: [{ resource: medication('m1') }, { resource: medication('m2') }] }),
+          [`${BASE}/Practitioner?_id=p1&_count=1`]: jsonResponse({ entry: [{ resource: { resourceType: 'Practitioner', id: 'p1', name: [{ family: 'Who' }] } }] })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        // m3 came with $everything, and the Patient reference is never followed
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(ids(collection)).toEqual(['m1', 'm2', 'm3', 'mr1', 'mr2', 'mr3', 'p1']);
+      });
+
+      it('makes no extra requests when nothing is missing', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({ [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }, { resource: medication('m1') }] }) });
+
+        await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('fetches what the fetched resources reference, asking for each id only once', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }, { resource: request('mr2', 'gone') }] }),
+          // The server no longer has "gone", so it isn't returned, and isn't asked for again
+          [`${BASE}/Medication?_id=m1,gone&_count=2`]: jsonResponse({ entry: [
+            { resource: medication('m1', { manufacturer: { reference: 'Organization/o1' } }) },
+            { resource: { resourceType: 'OperationOutcome', id: 'note' } }
+          ] }),
+          [`${BASE}/Organization?_id=o1&_count=1`]: jsonResponse({ entry: [{ resource: { resourceType: 'Organization', id: 'o1', name: 'Maker' } }] })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(ids(collection)).toEqual(['m1', 'mr1', 'mr2', 'o1']);
+      });
+
+      it('keeps the dataset when a search for left-out resources fails', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }] }),
+          [`${BASE}/Medication?_id=m1&_count=1`]: jsonResponse({ resourceType: 'OperationOutcome' }, { ok: false, status: 403 })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(ids(collection)).toEqual(['mr1']);
+        expect(console.warn).toHaveBeenCalled();
+      });
+    });
   });
 
   describe('syncing a dataset (through loadUserData)', () => {

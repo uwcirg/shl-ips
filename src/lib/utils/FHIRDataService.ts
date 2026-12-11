@@ -20,7 +20,7 @@ import {
 import type { IAuthService, ResourceRetrieveEvent, UserDemographics } from "$lib/utils/types";
 import { ResourceHelper } from "$lib/utils/ResourceHelper";
 import type { Bundle, BundleEntry, Patient, Resource } from "fhir/r4";
-import { constructPatientResource, getDemographicsFromPatient, fetchEverything } from "$lib/utils/util";
+import { constructPatientResource, getDemographicsFromPatient, fetchEverything, missingReferenceTargets } from "$lib/utils/util";
 import { uploadBundleEntries, getPatientReferenceFromTransactionResponse } from "$lib/utils/resourceUploader";
 import { StateManager, type State } from "$lib/utils/StateManager";
 import { prepareImportedResources, entriesToResources, reconcileResourcesWithOriginalEntries, finalizeForUpload, diffDataset, matchBySourceIdentifier, pruneUnlinkedEntries, stampExtractedResources } from "$lib/utils/importNormalization";
@@ -36,6 +36,25 @@ export interface SyncProgress {
 // The server doesn't say how many pages a dataset has, so each page moves a dataset's progress
 // this share of the rest of the way: 25%, 44%, 58%, ... until its last page completes it.
 const PAGE_PROGRESS_REMAINING = 0.75;
+
+// Resources a Patient/$everything left out are searched for by _id: this many ids to a search,
+// and this many searches at once
+const IDS_PER_REFERENCE_SEARCH = 100;
+const REFERENCE_SEARCH_CONCURRENCY = 4;
+// Rounds of fetching left-out resources: the first fetches what the dataset references, the next
+// what those fetched resources reference in turn (e.g. a Medication's manufacturer)
+const REFERENCE_FETCH_ROUNDS = 2;
+
+// Runs task on every item, at most limit at a time
+async function forEachWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      await task(items[next++]);
+    }
+  });
+  await Promise.all(workers);
+}
 
 export interface PreparedImport {
   dataset: ResourceRetrieveEvent;
@@ -402,25 +421,76 @@ export class FHIRDataService {
 
   /**
    * Fetches a dataset's resources through its Patient's $everything, leaving out the master
-   * patient (which $everything returns too, as it links to the dataset's Patient). onPage, if
-   * given, is called with each page's resources as it arrives.
+   * patient (which $everything returns too, as it links to the dataset's Patient), then fetches
+   * whatever those resources reference that $everything left out (see fetchMissingReferences).
+   * onPage, if given, is called with each page's resources as it arrives, and then with each
+   * batch of left-out resources.
    */
   async fetchDatasetResources(patientReference: string, onPage?: (resources: Resource[]) => void): Promise<Resource[]> {
     const masterPatientId = get(this.masterPatient).resource.id;
     const withoutMasterPatient = (resources: Resource[]) =>
       resources.filter((resource) => !(resource.resourceType === 'Patient' && resource.id === masterPatientId));
+    const options: RequestInit = {
+      cache: "no-store",
+      headers: {
+        "Authorization": `Bearer ${await this.auth.getAccessToken()}`
+      }
+    };
     // $everything is paged; fetchEverything follows the bundle's next links until all pages are in
-    const resources = await fetchEverything(
+    const resources = withoutMasterPatient(await fetchEverything(
       `${INTERMEDIATE_FHIR_SERVER_BASE}/${patientReference}/$everything?_count=1000`,
-      {
-        cache: "no-store",
-        headers: {
-          "Authorization": `Bearer ${await this.auth.getAccessToken()}`
-        }
-      },
+      options,
       onPage && ((page) => onPage(withoutMasterPatient(page)))
-    );
-    return withoutMasterPatient(resources);
+    ));
+    const referenced = await this.fetchMissingReferences(resources, options, onPage);
+    return [...resources, ...referenced];
+  }
+
+  /**
+   * Fetches resources referenced in the $everything response that are excluded from it,
+   * e.g. the Medications behind most MedicationRequests. They are searched for in batches by
+   * type and _id. Unresolved references aren't retried. onPage, if given, is called with each
+   * batch found. A search that fails is skipped with a warning, since the dataset is still
+   * usable without its content.
+   */
+  private async fetchMissingReferences(
+    resources: Resource[],
+    options: RequestInit,
+    onPage?: (resources: Resource[]) => void
+  ): Promise<Resource[]> {
+    const fetched: Resource[] = [];
+    const requested = new Set<string>(); // "Type/id"
+    for (let round = 0; round < REFERENCE_FETCH_ROUNDS; round++) {
+      const searches: Array<{ type: string, url: string }> = [];
+      for (const [type, ids] of missingReferenceTargets([...resources, ...fetched], INTERMEDIATE_FHIR_SERVER_BASE)) {
+        const toRequest = [...ids].filter((id) => !requested.has(`${type}/${id}`));
+        toRequest.forEach((id) => requested.add(`${type}/${id}`));
+        for (let i = 0; i < toRequest.length; i += IDS_PER_REFERENCE_SEARCH) {
+          const batch = toRequest.slice(i, i + IDS_PER_REFERENCE_SEARCH);
+          searches.push({
+            type,
+            url: `${INTERMEDIATE_FHIR_SERVER_BASE}/${type}?_id=${batch.map(encodeURIComponent).join(',')}&_count=${batch.length}`
+          });
+        }
+      }
+      if (searches.length === 0) break;
+      await forEachWithConcurrency(searches, REFERENCE_SEARCH_CONCURRENCY, async ({ type, url }) => {
+        try {
+          // Only the type searched for: a search bundle can also hold e.g. an OperationOutcome
+          const found = (await fetchEverything(url, options)).filter((resource) => resource.resourceType === type);
+          if (found.length > 0) {
+            fetched.push(...found);
+            onPage?.(found);
+          }
+        } catch (err) {
+          console.warn(`Couldn't fetch referenced ${type} resources left out of $everything`, err);
+        }
+      });
+    }
+    if (fetched.length > 0) {
+      console.info(`Fetched ${fetched.length} of ${requested.size} referenced resources left out of $everything`);
+    }
+    return fetched;
   }
 
   async fetchDatasetFromPatientReference(patientReference: string): Promise<ResourceCollection> {

@@ -333,6 +333,56 @@ export async function fetchEverything(
   return collected;
 }
 
+// The type and id a reference names on serverBase: a relative reference ("Medication/123"), with
+// or without a version ("Medication/123/_history/2"), or an absolute one under serverBase.
+// Undefined for anything else, e.g. a contained "#id", a "urn:uuid:..." or another server's URL.
+function serverReferenceTarget(reference: string, serverBase: string): { type: string, id: string } | undefined {
+  const base = serverBase.replace(/\/+$/, '');
+  let path = reference;
+  if (base && reference.startsWith(`${base}/`)) {
+    path = reference.slice(base.length + 1);
+  }
+  const match = path.match(/^([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]+)(?:\/_history\/[^/]+)?$/);
+  return match ? { type: match[1], id: match[2] } : undefined;
+}
+
+// Every "reference" string in a resource, however deeply nested
+function collectReferenceStrings(node: unknown, found: string[] = []): string[] {
+  if (Array.isArray(node)) {
+    node.forEach((item) => collectReferenceStrings(item, found));
+  } else if (node && typeof node === 'object') {
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'reference' && typeof value === 'string') {
+        found.push(value);
+      } else {
+        collectReferenceStrings(value, found);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The resources that the given resources reference on serverBase but that aren't among them, as
+ * ids by resource type, e.g. { Medication: Set { '123', '456' } }. Used to fetch what a
+ * Patient/$everything left out. References to Patients are left out, since they would reach
+ * other patients' records (e.g. a master patient's links), as are references that aren't to
+ * serverBase (see serverReferenceTarget).
+ */
+export function missingReferenceTargets(resources: Resource[], serverBase: string): Map<string, Set<string>> {
+  const present = new Set(resources.map((resource) => `${resource.resourceType}/${resource.id}`));
+  const missing = new Map<string, Set<string>>();
+  for (const resource of resources) {
+    for (const reference of collectReferenceStrings(resource)) {
+      const target = serverReferenceTarget(reference, serverBase);
+      if (!target || target.type === 'Patient' || present.has(`${target.type}/${target.id}`)) continue;
+      if (!missing.has(target.type)) missing.set(target.type, new Set());
+      missing.get(target.type)!.add(target.id);
+    }
+  }
+  return missing;
+}
+
 export function getReferences(resourceContent: any, references: any[] | undefined=undefined): string[]{
   let referenceFieldKey = "reference";
   if (references === undefined) {
