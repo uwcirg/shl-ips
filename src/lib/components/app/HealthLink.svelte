@@ -108,7 +108,7 @@
               key: `${i}|${e.time}`,
               kind: 'access',
               icon: 'eye',
-              description: e.recipient ? `Accessed by ${e.recipient}` : 'Accessed',
+              description: e.recipient ? `Viewed by ${e.recipient}` : 'Viewed',
               when
             }
           : {
