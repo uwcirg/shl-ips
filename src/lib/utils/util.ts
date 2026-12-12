@@ -1,7 +1,7 @@
 import * as jose from 'jose';
 import * as pako from 'pako';
 import issuerKeys from '$lib/utils/issuer.private.jwks.json';
-import type { Bundle, BundleEntry, Composition, Extension, Identifier, Patient, Resource } from 'fhir/r4';
+import type { Bundle, BundleEntry, CodeableConcept, Composition, Extension, Identifier, Patient, Resource } from 'fhir/r4';
 import type { UserDemographics, DateTimeFields, SHCFile } from '$lib/utils/types';
 
 export const base64url = jose.base64url;
@@ -253,6 +253,12 @@ export function getFHIRDateAndPrecision(resource: Resource, prefix: string, pati
     return null;
   }
   return null;
+}
+
+// One line of text for a CodeableConcept: its text, else the first coding display, else the
+// first code. Empty when it has none.
+export function getCodeLabel(cc?: CodeableConcept): string {
+  return cc?.text ?? cc?.coding?.find(c => c.display)?.display ?? cc?.coding?.[0]?.code ?? '';
 }
 
 // The type and id a relative or absolute reference points at, ignoring any version, e.g.

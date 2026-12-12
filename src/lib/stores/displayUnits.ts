@@ -19,9 +19,9 @@ import {
   buildObservationPanels,
   buildObservationSeries,
   chartScalesFor,
-  getCodeLabel,
   type ChartLine
 } from '$lib/utils/observationSparkline';
+import { getCodeLabel } from '$lib/utils/util';
 
 export interface SingleUnit {
   kind: 'single';

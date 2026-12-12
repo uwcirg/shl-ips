@@ -1,5 +1,5 @@
 import type { CodeableConcept, Observation, ObservationComponent, Resource } from 'fhir/r4';
-import { getFHIRDateAndPrecision } from '$lib/utils/util';
+import { getCodeLabel, getFHIRDateAndPrecision } from '$lib/utils/util';
 
 const ORDINAL_VALUE_URL = 'http://hl7.org/fhir/StructureDefinition/ordinalValue';
 
@@ -267,10 +267,6 @@ export const MAX_CHART_LINES = 4;
 function codingKey(cc?: CodeableConcept): string | undefined {
   const coding = cc?.coding?.find(c => c.code);
   return coding?.code ? `${coding.system ?? ''}|${coding.code}` : undefined;
-}
-
-export function getCodeLabel(cc?: CodeableConcept): string {
-  return cc?.text ?? cc?.coding?.find(c => c.display)?.display ?? cc?.coding?.[0]?.code ?? '';
 }
 
 export function getDisplayUnit(q?: { unit?: string, code?: string }): string {

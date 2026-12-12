@@ -16,6 +16,7 @@
   import { createCategorizedStore, categoryTitle, type UnitMap } from '$lib/stores/categorizedResources';
   import { isUtilityResourceType } from '$lib/config/resource_config';
   import { unitItems, unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
+  import type { ReferenceIndex } from '$lib/utils/referenceIndex';
   import { createFilterStore, filterUnits, warmSearchText, type ResourceFilterStore } from '$lib/stores/resourceFilters';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
   import StickyFilters from '$lib/components/app/StickyFilters.svelte';
@@ -43,6 +44,19 @@
     ? batchedWhile(categorizedStore.unitsStore, syncing, BATCH_MS)
     : categorizedStore.unitsStore;
   const referenceIndex = categorizedStore.referenceIndex;
+
+  // Entries a category's templates resolve references against: its own resources plus everything
+  // they reference, which can sit in another category (a CarePlan's Conditions)
+  function categoryEntries(units: DisplayUnit[], index: ReferenceIndex | undefined) {
+    const resources = new Map<string, ResourceHelper>();
+    for (const item of units.flatMap(unitItems)) {
+      resources.set(item.rh.tempId, item.rh);
+      for (const target of index?.referencesOf(item.rh.tempId) ?? []) {
+        resources.set(target.rh.tempId, target.rh);
+      }
+    }
+    return [...resources.values()].map((rh) => ({ resource: rh.resource }));
+  }
 
   // Pages without filtering get a store nothing writes to, which filters nothing
   const contextFilters: ResourceFilterStore | undefined = getContext('resourceFilters');
@@ -205,7 +219,7 @@
       {@const truncate = summary && !$filtersActive}
       {@const unitsToDisplay = truncate ? units.slice(0, 5) : units}
       <!-- Entries come from the unfiltered units so references still resolve -->
-      {@const valuesAsBundleEntries = ($unitsStore[category] ?? units).flatMap(unitItems).map((item) => ({ resource: item.rh.resource }))}
+      {@const valuesAsBundleEntries = categoryEntries($unitsStore[category] ?? units, $referenceIndex)}
       {@const totalOthers = units.length - unitsToDisplay.length}
       <div id={`${category}`}></div>
       <CategoryView
