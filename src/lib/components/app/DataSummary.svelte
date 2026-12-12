@@ -80,12 +80,19 @@
   }
   onDestroy(() => cancelWarm?.());
 
-  // Utility resources (Practitioner, Organization, ...) are not listed on their own except in
-  // advanced mode. Resources inside a group still show, as part of it.
-  const withoutUtilityResources = (units: DisplayUnit[], advanced: boolean) =>
+  // A Claim that an ExplanationOfBenefit points at is superseded by it: the EoB repeats the claim's
+  // services and adds what was paid
+  const isSupersededClaim = (rh: ResourceHelper, index: ReferenceIndex | undefined) =>
+    rh.resource.resourceType === 'Claim' && (index?.referencedBy(rh.tempId, 'ExplanationOfBenefit').length ?? 0) > 0;
+
+  // Utility resources (Practitioner, Organization, ...) and superseded Claims are not listed on
+  // their own except in advanced mode. Resources inside a group still show, as part of it.
+  const withoutHiddenResources = (units: DisplayUnit[], advanced: boolean, index: ReferenceIndex | undefined) =>
     advanced
       ? units
-      : units.filter((unit) => unit.kind !== 'single' || !isUtilityResourceType(unit.item.rh.resource.resourceType));
+      : units.filter((unit) => unit.kind !== 'single' || !(
+          isUtilityResourceType(unit.item.rh.resource.resourceType) || isSupersededClaim(unit.item.rh, index)
+        ));
 
   let categoryDataToDisplay: Readable<UnitMap> = derived(
     [unitsStore, categorizedStore.referenceIndex, filters, mode],
@@ -94,7 +101,7 @@
       const filtered = filterUnits($unitsStore, $filters, { index: $referenceIndex });
       let result: UnitMap = {};
       const add = (category: string) => {
-        const units = withoutUtilityResources(filtered[category] ?? [], advanced);
+        const units = withoutHiddenResources(filtered[category] ?? [], advanced, $referenceIndex);
         if (units.length > 0) result[category] = units;
       };
       if (categories.length === 0) {

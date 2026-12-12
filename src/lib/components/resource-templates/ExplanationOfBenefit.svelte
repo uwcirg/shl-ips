@@ -1,12 +1,11 @@
 <script lang="ts">
   import { Badge, Button, Icon } from '@sveltestrap/sveltestrap';
-  import type { ExplanationOfBenefit } from 'fhir/r4';
+  import type { BundleEntry, ExplanationOfBenefit, Procedure, Reference } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
-  import Date from '$lib/components/resource-templates/Date.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
   import StatusBadge from '$lib/components/resource-templates/StatusBadge.svelte';
-  import { hasChoiceDTField, choiceDTFields } from '$lib/utils/util';
+  import { choiceDTFields, formatMoney, getCodeLabel, getEntry } from '$lib/utils/util';
 
   export let content: ResourceTemplateParams<ExplanationOfBenefit>; // Define a prop to pass the data to the component
 
@@ -18,9 +17,7 @@
   let showServices = false;
 
   function outcomeBadgeColor(outcome: string) {
-    if (outcome == 'complete') {
-      return 'primary';
-    } else if (outcome == 'queued') {
+    if (outcome == 'queued') {
       return 'info';
     } else if (outcome == 'partial') {
       return 'warning';
@@ -30,62 +27,78 @@
       return 'secondary';
     }
   }
-  function decisionBadgeColor(decision: string) {
-    if (decision == 'approved') {
-      return 'success';
-    } else if (decision == 'pending') {
-      return 'info';
-    } else if (decision == 'partial') {
-      return 'warning';
-    } else if (decision == 'denied') {
-      return 'danger';
-    } else {
-      return 'secondary';
-    }
+
+  // Text for a referenced Procedure: its code, else the reference's own display.
+  // getEntry returns the resource itself, not its bundle entry.
+  function procedureText(reference: Reference | undefined, entries: BundleEntry[] | undefined): string {
+    const target = reference?.reference ? getEntry((entries ?? []) as BundleEntry[], reference.reference) : undefined;
+    const code = target?.resourceType === 'Procedure' ? getCodeLabel((target as Procedure).code) : '';
+    return code || reference?.display || '';
   }
+
+  // The patient's share of an item's cost, from its coinsurance adjudication
+  const copay = (item: NonNullable<ExplanationOfBenefit['item']>[number]) =>
+    item.adjudication?.find((adjudication) =>
+      adjudication.category?.coding?.some((coding) => coding.code === 'coinsurance')
+    )?.amount;
+
+  // The usual values say nothing worth a badge: a finished adjudication, of an ordinary claim
+  $: showOutcome = !!resource.outcome && resource.outcome !== 'complete';
+  $: showUse = !!resource.use && resource.use !== 'claim';
+
+  type ProcedureComponent = NonNullable<ExplanationOfBenefit['procedure']>[number];
+  const procedureName = (procedure: ProcedureComponent, entries: BundleEntry[] | undefined) =>
+    procedure.procedureCodeableConcept
+      ? getCodeLabel(procedure.procedureCodeableConcept)
+      : procedureText(procedure.procedureReference, entries);
+
+  // A lone procedure or service is shown as one line: its name, then any details in brackets
+  const withDetails = (text: string, details: string[]) => {
+    const shown = details.filter(Boolean);
+    return shown.length > 0 ? `${text} (${shown.join(', ')})` : text;
+  };
+  const serviceLine = (item: NonNullable<ExplanationOfBenefit['item']>[number]) => {
+    const copayAmount = copay(item);
+    return withDetails(getCodeLabel(item.productOrService), [
+      copayAmount ? `copay ${formatMoney(copayAmount)}` : '',
+      item.net ? `insurance ${formatMoney(item.net)}` : ''
+    ]);
+  };
 </script>
 
 <StatusBadge status={resource.status} bind:visible={statusShown} />
-{#if resource.outcome}
+{#if showOutcome}
   <Badge color={outcomeBadgeColor(resource.outcome)}>
     {resource.outcome}
   </Badge>
 {/if}
-{#if resource.use}
+<!-- Nearly every EoB explains a claim, so only a preauthorization or predetermination is badged -->
+{#if showUse}
   <Badge color="primary">
     {resource.use}
   </Badge>
 {/if}
-{#if statusShown || resource.outcome || resource.use}
+{#if statusShown || showOutcome || showUse}
   <br>
 {/if}
-{#if resource.decision?.coding[0]?.code}
-  <Badge color={decisionBadgeColor(resource.decision.coding[0].code)}>
-    {resource.decision.coding[0].code}
-  </Badge>
-  <!-- Add disposition dropdown -->
-  <br>
-{/if}
-{#if resource.insurance && resource.insurance?.[0]?.coverage?.display}
+{#if resource.insurance?.[0]?.coverage?.display}
   Insurance: {resource.insurance[0].coverage.display}<br>
 {/if}
-{#if resource.procedure}
+{#if resource.procedure?.length === 1}
+  Procedure: {withDetails(procedureName(resource.procedure[0], content.entries), [getCodeLabel(resource.procedure[0].type?.[0])])}<br>
+{:else if resource.procedure?.length}
   <Button
     class="my-1"
     size="sm"
     color={!showProcedures ? "secondary" : "primary"}
     outline
     on:click={() => showProcedures = !showProcedures}>
-    {showProcedures ? 'Hide' : 'Show'}  {resource.procedure.length} procedure{resource.procedure.length > 1 ? 's' : ''} <Icon style="font-size: x-small;"name={!showProcedures ? "caret-down-fill" : "caret-up-fill"} />
+    {showProcedures ? 'Hide' : 'Show'}  {resource.procedure.length} procedure{resource.procedure.length > 1 ? 's' : ''} <Icon style="font-size: x-small;" name={!showProcedures ? "caret-down-fill" : "caret-up-fill"} />
   </Button><br>
   {#if showProcedures}
     <table class="table table-bordered table-sm">
       <thead>
-        <tr><th colspan="3">Procedure(s)</th></tr>
-      </thead>
-      <thead>
         <tr>
-          <th>Date</th>
           <th>Procedure</th>
           <th>Type</th>
         </tr>
@@ -94,13 +107,16 @@
       {#each resource.procedure as procedure}
         <tr>
           <td>
-            <Date fields={choiceDTFields("date", procedure)} />
+            {#if procedure.procedureCodeableConcept}
+              <CodeableConcept codeableConcept={procedure.procedureCodeableConcept} bold={false} />
+            {:else}
+              {procedureText(procedure.procedureReference, content.entries)}
+            {/if}
           </td>
           <td>
-            <CodeableConcept codeableConcept={procedure.procedureCodeableConcept} bold={false} />
-          </td>
-          <td>
-            <CodeableConcept codeableConcept={procedure.type[0]} bold={false} />
+            {#if procedure.type?.[0]}
+              <CodeableConcept codeableConcept={procedure.type[0]} bold={false} />
+            {/if}
           </td>
         </tr>
       {/each}
@@ -108,86 +124,41 @@
     </table>
   {/if}
 {/if}
-{#if resource.item}
+{#if resource.item?.length === 1}
+  Service: {serviceLine(resource.item[0])}<br>
+{:else if resource.item?.length}
   <Button
     class="my-1"
     size="sm"
     color={!showServices ? "secondary" : "primary"}
     outline
     on:click={() => showServices = !showServices}>
-    {showServices ? 'Hide' : 'Show'}  {resource.item.length} service{resource.item.length > 1 ? 's' : ''} <Icon style="font-size: x-small;"name={!showServices ? "caret-down-fill" : "caret-up-fill"} />
+    {showServices ? 'Hide' : 'Show'}  {resource.item.length} service{resource.item.length > 1 ? 's' : ''} <Icon style="font-size: x-small;" name={!showServices ? "caret-down-fill" : "caret-up-fill"} />
   </Button><br>
   {#if showServices}
     <table class="table table-bordered table-sm">
       <thead>
         <tr>
-          <th colspan="5">Services</th>
-        </tr>
-        <tr>
-          <th>Name</th>
-          <th>Date</th>
-          <th>Location</th>
+          <th>Service</th>
           <th>Copay</th>
           <th>Insurance</th>
         </tr>
       </thead>
       <tbody>
         {#each resource.item as item}
-          {@const copayAmount = item.adjudication?.find((x) => x.category.coding[0].code == 'coinsurance')?.amount}
-          {@const copayValuePieces = copayAmount?.value.toString()?.split('.')}
-          {@const copayValueTruncated = `${copayValuePieces?.[0]}.${copayValuePieces?.[1]?.slice(0, 2)}`}
           <tr>
             <td><CodeableConcept codeableConcept={item.productOrService} bold={false} /></td>
-            <td><Date fields={choiceDTFields("serviced", item)} /></td>
-            <td><CodeableConcept codeableConcept={item.locationCodeableConcept} bold={false} /></td>
-            <td>
-              {#if copayAmount}
-                {!copayAmount || copayAmount.currency == 'USD' ? '$' + copayValueTruncated : copayValueTruncated + ' ' + copayAmount.currency}
-              {/if}
-            </td>
-            <td>
-              {#if item.net}
-              {!item.net || item.net.currency == 'USD' ? '$' + item.net.value : item.net.value + ' ' + item.net.currency}
-              {/if}
-            </td>
+            <td>{formatMoney(copay(item))}</td>
+            <td>{formatMoney(item.net)}</td>
           </tr>
-          <tr></tr>
         {/each}
       </tbody>
     </table>
   {/if}
-{/if}
-{#if resource.class}
-  <table class="table table-bordered table-sm">
-    <thead>
-      <tr>
-        <th>Name</th>
-        <th>Value</th>
-        <th>Type</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each resource.class as classItem}
-        <tr>
-          <td>{classItem.name}</td>
-          <td>{classItem.value}</td>
-          <td>
-            <CodeableConcept codeableConcept={classItem.type} bold={false} />
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-{/if}
-{#if resource.network}
-  Network: {resource.network}<br>
 {/if}
 {#if resource.created}
   <DateLine label="Created" fields={choiceDTFields("created", resource)} />
 {/if}
 {#if resource.billablePeriod}
   <DateLine label="Billable for" fields={choiceDTFields("billablePeriod", resource)} />
-{/if}
-{#if hasChoiceDTField("period", resource)}
-  <DateLine fields={choiceDTFields("period", resource)} />
 {/if}

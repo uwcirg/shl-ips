@@ -1,7 +1,7 @@
 import * as jose from 'jose';
 import * as pako from 'pako';
 import issuerKeys from '$lib/utils/issuer.private.jwks.json';
-import type { Bundle, BundleEntry, CodeableConcept, Composition, Extension, Identifier, Patient, Resource } from 'fhir/r4';
+import type { Bundle, BundleEntry, CodeableConcept, Composition, Extension, Identifier, Money, Patient, Resource } from 'fhir/r4';
 import type { UserDemographics, DateTimeFields, SHCFile } from '$lib/utils/types';
 
 export const base64url = jose.base64url;
@@ -259,6 +259,15 @@ export function getFHIRDateAndPrecision(resource: Resource, prefix: string, pati
 // first code. Empty when it has none.
 export function getCodeLabel(cc?: CodeableConcept): string {
   return cc?.text ?? cc?.coding?.find(c => c.display)?.display ?? cc?.coding?.[0]?.code ?? '';
+}
+
+// An amount of money as text: dollars with cents for USD (or no currency), else the value and its
+// currency code. Empty when there is no value.
+export function formatMoney(amount: Money | undefined): string {
+  if (amount?.value === undefined) return '';
+  return !amount.currency || amount.currency === 'USD'
+    ? `$${amount.value.toFixed(2)}`
+    : `${amount.value} ${amount.currency}`;
 }
 
 // The type and id a relative or absolute reference points at, ignoring any version, e.g.
