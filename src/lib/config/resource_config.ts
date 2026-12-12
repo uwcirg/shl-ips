@@ -4,6 +4,7 @@ import GenericResource from '$lib/components/resource-templates/GenericResource.
 import AdvanceDirective from '$lib/components/resource-templates/AdvanceDirective.svelte';
 import AllergyIntolerance from '$lib/components/resource-templates/AllergyIntolerance.svelte';
 import CarePlan from '$lib/components/resource-templates/CarePlan.svelte';
+import CareTeam from '$lib/components/resource-templates/CareTeam.svelte';
 import Condition from '$lib/components/resource-templates/Condition.svelte';
 import Coverage from '$lib/components/resource-templates/Coverage.svelte';
 import Device from '$lib/components/resource-templates/Device.svelte';
@@ -103,6 +104,11 @@ export const RESOURCE_CONFIG: Record<string, any> = {
     'CarePlan': {
       category: 'Care Plans',
       component: CarePlan,
+      sortFields: ['period']
+    },
+    'CareTeam': {
+      category: 'Care Teams',
+      component: CareTeam,
       sortFields: ['period']
     },
     'Condition': {
