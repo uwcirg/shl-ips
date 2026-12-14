@@ -5,7 +5,7 @@
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
   import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import StatusBadge, { GENERIC_STATUSES } from '$lib/components/resource-templates/StatusBadge.svelte';
-  import { formatDate, choiceDTFields } from '$lib/utils/util';
+  import { choiceDTFields } from '$lib/utils/util';
 
   export let content: ResourceTemplateParams<Resource>; // Define a prop to pass the data to the component
 
@@ -14,8 +14,13 @@
 
   // Fields checked in priority order, since a resource will only ever surface one of each kind
   const CONCEPT_FIELDS = ['code', 'type', 'category', 'class'];
-  const DATE_FIELDS = ['effectiveDateTime', 'occurrenceDateTime', 'performedDateTime', 'authoredOn', 'recordedDate', 'issued', 'date', 'created', 'whenHandedOver', 'sent'];
-  const PERIOD_FIELDS = ['effectivePeriod', 'occurrencePeriod', 'performedPeriod', 'period'];
+  // A FHIR date, dateTime or instant: a year and month at least, with optional day, time and zone
+  const DATE_PATTERN = /^\d{4}-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?)?$/;
+  // A year alone is also a valid FHIR date, but too easily some other number, so it only counts in a
+  // field whose name says it is a date
+  const YEAR_PATTERN = /^\d{4}$/;
+  // The type suffix of a choice field (effectiveDateTime, onsetPeriod), left off its label
+  const CHOICE_SUFFIX = /(DateTime|Period|Instant)$/;
   const NOISE_KEYS = new Set(['resourceType', 'id', 'meta', 'text', 'contained', 'extension', 'modifierExtension', 'implicitRules', 'language']);
 
   function isCodeableConcept(value: any): boolean {
@@ -29,6 +34,21 @@
 
   function isSimpleValue(value: any): boolean {
     return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+  }
+
+  const isDateString = (value: unknown) =>
+    typeof value === 'string' && (DATE_PATTERN.test(value) || YEAR_PATTERN.test(value));
+
+  function isPeriod(value: any): boolean {
+    return !!value && typeof value === 'object' && !Array.isArray(value) &&
+      (isDateString(value.start) || isDateString(value.end));
+  }
+
+  function isDateValue(key: string, value: unknown): boolean {
+    if (typeof value === 'string') {
+      return DATE_PATTERN.test(value) || (YEAR_PATTERN.test(value) && /Date(Time)?$/.test(key));
+    }
+    return isPeriod(value);
   }
 
   function humanize(key: string): string {
@@ -52,12 +72,9 @@
   let title: string | undefined;
   let titleConcept: any;
   let concept: any;
-  let dateLabel: string | undefined;
-  let dateValue: string | undefined;
   let otherFields: Array<[string, string | number | boolean]> = [];
-
-  let dateField: string | undefined;
-  let periodField: string | undefined;
+  // Every top-level field holding a date or period, in the resource's own order
+  let dateFields: Array<{ key: string, label: string, period: boolean }> = [];
 
   $: if (resource) {
     const r: any = resource;
@@ -76,20 +93,18 @@
     const conceptField = CONCEPT_FIELDS.find((f) => isCoding(r[f]));
     concept = conceptField ? (Array.isArray(r[conceptField]) ? r[conceptField] : [r[conceptField]]) : undefined;
 
-    dateField = DATE_FIELDS.find((f) => typeof r[f] === 'string');
-    periodField = !dateField ? PERIOD_FIELDS.find((f) => r[f]?.start || r[f]?.end) : undefined;
-    if (dateField) {
-      dateLabel = humanize(dateField.replace(/DateTime$/, ''));
-      dateValue = formatDate(r[dateField]);
-    } else if (periodField) {
-      dateLabel = humanize(periodField.replace(/Period$/, ''));
-      dateValue = `${formatDate(r[periodField].start)}${r[periodField].end ? ' - ' + formatDate(r[periodField].end) : ''}`;
-    } else {
-      dateLabel = undefined;
-      dateValue = undefined;
-    }
+    dateFields = Object.entries(r)
+      .filter(([key, value]) => !NOISE_KEYS.has(key) && isDateValue(key, value))
+      .map(([key, value]) => ({
+        key,
+        label: humanize(key.replace(CHOICE_SUFFIX, '')),
+        period: typeof value === 'object'
+      }));
 
-    const excluded = new Set([...NOISE_KEYS, 'status', 'title', 'description', 'identifier', 'name', conceptField, codeField, dateField, periodField].filter(Boolean));
+    const excluded = new Set([
+      ...NOISE_KEYS, 'status', 'title', 'description', 'identifier', 'name', conceptField, codeField,
+      ...dateFields.map(({ key }) => key)
+    ].filter(Boolean));
     otherFields = Object.entries(r).filter(([key, value]) => !excluded.has(key) && isSimpleValue(value)).slice(0, 6) as Array<[string, string | number | boolean]>;
   }
 
@@ -120,9 +135,8 @@
       {/each}
     </ul>
   {/if}
-  {#if dateField}
-    <DateLine label={dateLabel} fields={choiceDTFields(dateField, resource)} />
-  {:else if periodField}
-    <DateLine label={dateLabel} period fields={choiceDTFields(periodField, resource)} />
-  {/if}
+  <!-- Date shows each field by its full name, a date or a period as its value holds -->
+  {#each dateFields as { key, label, period } (key)}
+    <DateLine {label} {period} fields={choiceDTFields(key, resource)} />
+  {/each}
 </div>
