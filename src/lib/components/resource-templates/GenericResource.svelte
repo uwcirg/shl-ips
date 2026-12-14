@@ -5,7 +5,7 @@
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
   import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import StatusBadge, { GENERIC_STATUSES } from '$lib/components/resource-templates/StatusBadge.svelte';
-  import { choiceDTFields, getCodeLabel } from '$lib/utils/util';
+  import { choiceDTFields } from '$lib/utils/util';
 
   export let content: ResourceTemplateParams<Resource>; // Define a prop to pass the data to the component
 
@@ -45,6 +45,12 @@
   }
 
   // The concepts a field holds as CodeableConcepts, so they all display alike
+  // What a concept says in words: its text, else a coding's display. A bare system and code means
+  // nothing to a reader, so a concept with only those has no text and isn't shown.
+  const conceptText = (concept: any): string | undefined =>
+    concept?.text || concept?.coding?.find((coding: any) => coding.display)?.display || undefined;
+  const hasText = (value: any) => asConcepts(value).some(conceptText);
+
   const asConcepts = (value: any): any[] =>
     (Array.isArray(value) ? value : [value]).map((v) => (isCoding(v) ? { coding: [v] } : v));
 
@@ -76,6 +82,42 @@
     return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
   }
 
+  // reasonCode reads "Reason", medicationCodeableConcept "Medication"; code stays "Code"
+  const conceptLabel = (key: string) => humanize(key.replace(/(CodeableConcept|Code|Coding)$/, ''));
+
+  // Concepts that are bookkeeping rather than clinical content (an identifier's type)
+  const SKIP_CONCEPT_KEYS = new Set(['identifier']);
+  // How many levels of backbone elements (reaction, participant, dosage, ...) are searched below a
+  // top-level field: enough for dosageInstruction.doseAndRate.type, without wandering far
+  const MAX_NESTED_DEPTH = 2;
+
+  type ConceptLine = { label: string, texts: Set<string> };
+
+  function addConcepts(lines: Map<string, ConceptLine>, path: string[], value: any) {
+    const id = path.join('.');
+    // Labelled by the innermost field alone: reaction[].manifestation reads "Manifestation"
+    const line = lines.get(id) ?? { label: conceptLabel(path[path.length - 1]), texts: new Set<string>() };
+    asConcepts(value).map(conceptText).filter((text): text is string => !!text).forEach((text) => line.texts.add(text));
+    lines.set(id, line);
+  }
+
+  // Concepts inside the backbone elements under a field, e.g. reaction[].manifestation. Every
+  // element of a list adds to one line per path, so all of a resource's reaction manifestations
+  // read as one "Manifestation" line.
+  function collectNestedConcepts(value: any, path: string[], depth: number, lines: Map<string, ConceptLine>) {
+    for (const element of Array.isArray(value) ? value : [value]) {
+      if (!element || typeof element !== 'object' || Array.isArray(element) || isConceptValue(element)) continue;
+      for (const [key, child] of Object.entries(element)) {
+        if (NOISE_KEYS.has(key) || SKIP_CONCEPT_KEYS.has(key) || isStatusLike(key)) continue;
+        if (isConceptField(child)) {
+          addConcepts(lines, [...path, key], child);
+        } else if (depth < MAX_NESTED_DEPTH && child && typeof child === 'object') {
+          collectNestedConcepts(child, [...path, key], depth + 1, lines);
+        }
+      }
+    }
+  }
+
   // Handles Patient/Practitioner/RelatedPerson-style HumanName arrays as well as
   // Location/Organization-style plain string names
   function resolveName(value: any): string | undefined {
@@ -94,7 +136,8 @@
   let title: string | undefined;
   // The concepts heading the resource when it has no name or title
   let headlineConcepts: any[] = [];
-  // Every other concept field, one labelled line each, in the resource's own order
+  // Every other concept field, top-level or nested in a backbone element, one labelled line each,
+  // in the resource's own order
   let conceptFields: Array<{ key: string, label: string, text: string }> = [];
   let otherFields: Array<[string, string | number | boolean]> = [];
   // Every top-level field holding a date or period, in the resource's own order
@@ -115,21 +158,25 @@
     // A name heads the resource. Without one, a field like vaccineCode or medicationCodeableConcept
     // identifies the resource as strongly, then a title or description, then its type or category.
     const name = resolveName(r.name);
-    const candidates = conceptKeys.filter((key) => !isStatusLike(key));
+    // Only a concept with words can head the resource
+    const candidates = conceptKeys.filter((key) => !isStatusLike(key) && hasText(r[key]));
     const codeKey = !name ? candidates.find(isCodeLike) : undefined;
     // Only text heads it: a description can be a concept (Goal.description), shown as a line instead
     title = name ?? (!codeKey ? [r.title, r.description].find((v) => typeof v === 'string') : undefined);
     const headlineKey = codeKey ?? (!title ? HEADLINE_CONCEPT_FIELDS.find((key) => candidates.includes(key)) : undefined);
-    headlineConcepts = headlineKey ? asConcepts(r[headlineKey]) : [];
+    headlineConcepts = headlineKey ? asConcepts(r[headlineKey]).filter(conceptText) : [];
 
-    conceptFields = candidates
-      .filter((key) => key !== headlineKey)
-      .map((key) => ({
-        key,
-        // reasonCode reads "Reason", medicationCodeableConcept "Medication"; code stays "Code"
-        label: humanize(key.replace(/(CodeableConcept|Code|Coding)$/, '')),
-        text: [...new Set(asConcepts(r[key]).map(getCodeLabel).filter(Boolean))].join(', ')
-      }))
+    const lines = new Map<string, ConceptLine>();
+    for (const key of Object.keys(r)) {
+      if (NOISE_KEYS.has(key) || SKIP_CONCEPT_KEYS.has(key) || isStatusLike(key) || key === headlineKey) continue;
+      if (isConceptField(r[key])) {
+        addConcepts(lines, [key], r[key]);
+      } else if (r[key] && typeof r[key] === 'object') {
+        collectNestedConcepts(r[key], [key], 1, lines);
+      }
+    }
+    conceptFields = [...lines]
+      .map(([key, { label, texts }]) => ({ key, label, text: [...texts].join(', ') }))
       .filter(({ text }) => !!text);
 
     dateFields = Object.entries(r)
