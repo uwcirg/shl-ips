@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import type { ChartLine, SparklinePoint } from '$lib/utils/observationSparkline';
+  import { formatNumber, type ChartLine, type SparklinePoint } from '$lib/utils/observationSparkline';
 
   // One or more lines sharing a time axis. Points are always coloured by source (colorFor). Lines
   // stay neutral and are told apart by dash pattern, with a legend.
@@ -76,9 +76,7 @@
   function formatDate(time: number): string {
     return time > 0 ? new Date(time).toLocaleDateString() : '';
   }
-  function formatValue(v: number): string {
-    return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
-  }
+  const formatValue = formatNumber;
   // Solid, dashed, dotted, dash-dot. Round caps make the 1-length dashes read as dots.
   const DASHES = [undefined, '7 4', '1 5', '8 3 1 3'];
   const dashFor = (i: number) => DASHES[i % DASHES.length];

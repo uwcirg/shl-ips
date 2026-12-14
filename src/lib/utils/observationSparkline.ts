@@ -214,6 +214,15 @@ export function chartScalesFor(points: SparklinePoint[]): ChartScale[] {
     .slice(0, MAX_CHART_SCALES);
 }
 
+// A measured number for display: at most 2 decimal places, without trailing zeros
+export function formatNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+}
+
+// A value that should be a number, formatted if it is one and shown as given otherwise
+const formatValue = (value: unknown): string =>
+  typeof value === 'number' ? formatNumber(value) : String(value);
+
 // Find the value[x] field on an Observation (or Observation.component) and
 // return a display string appropriate to its FHIR data type.
 export function getValueString(obj: any): string | undefined {
@@ -223,21 +232,23 @@ export function getValueString(obj: any): string | undefined {
   const value = obj[valueKey];
   if (value === undefined || value === null) return undefined;
 
+  const number = (n: unknown, missing: string) => (n === undefined || n === null ? missing : formatValue(n));
   switch (valueKey) {
     case 'valueQuantity':
-      return `${value.value ?? ''} ${value.unit ?? ''}`.trim();
+      return `${number(value.value, '')} ${value.unit ?? ''}`.trim();
     case 'valueCodeableConcept':
       return value.coding?.[0]?.display ?? value.text;
     case 'valueRange':
-      return `${value.low?.value ?? '?'} ${value.low?.unit ?? ''} - ${value.high?.value ?? '?'} ${value.high?.unit ?? ''}`.trim();
+      return `${number(value.low?.value, '?')} ${value.low?.unit ?? ''} - ${number(value.high?.value, '?')} ${value.high?.unit ?? ''}`.trim();
     case 'valueRatio':
-      return `${value.numerator?.value ?? ''} ${value.numerator?.unit ?? ''} / ${value.denominator?.value ?? ''} ${value.denominator?.unit ?? ''}`.trim();
+      return `${number(value.numerator?.value, '')} ${value.numerator?.unit ?? ''} / ${number(value.denominator?.value, '')} ${value.denominator?.unit ?? ''}`.trim();
     case 'valuePeriod':
       return `${value.start ?? ''} - ${value.end ?? ''}`;
+    case 'valueDecimal':
+      return formatValue(value);
     case 'valueString':
     case 'valueBoolean':
     case 'valueInteger':
-    case 'valueDecimal':
     case 'valueTime':
     case 'valueDateTime':
     case 'valueUri':
@@ -416,7 +427,7 @@ export function getObservationDisplayValue(observation: Observation): string | u
       typeof diastolic.valueQuantity?.value === 'number' &&
       unit === getDisplayUnit(diastolic.valueQuantity)
     ) {
-      return `${systolic.valueQuantity.value} / ${diastolic.valueQuantity.value} ${unit}`.trim();
+      return `${formatNumber(systolic.valueQuantity.value)} / ${formatNumber(diastolic.valueQuantity.value)} ${unit}`.trim();
     }
   }
   return components
