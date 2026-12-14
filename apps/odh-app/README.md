@@ -2,7 +2,9 @@
 
 A standalone page for recording health-related work information. The user describes their current and past jobs in their own words. Each one is matched to standard occupation and industry codes by the NIOSH autocoder, and the user reviews the codes before saving. The result can be downloaded as a FHIR R4 Bundle of [Occupational Data for Health](http://hl7.org/fhir/us/odh/) Observations.
 
-The form and the autocoder endpoint come from [`odh-autocoder`](../../packages/odh-autocoder). This app only adds the page, its own secrets, and an access check. It has no accounts, storage or other features of the main app.
+A dropdown above the form switches between the package's job coders. One gives each job separate occupation and industry fields (`JobFieldsCoder`). The other, which is experimental, codes one free-text description as both (`JobDescriptionCoder`). Values entered so far are kept when switching. To offer another coder, add it to `JOB_CODERS` in `src/routes/+page.svelte`.
+
+The form and the autocoder endpoint come from [`odh-autocoder`](../../packages/odh-autocoder). This app only adds the page, its own secrets, an access check, and the coder choice. It has no accounts, storage or other features of the main app.
 
 ## Setup
 

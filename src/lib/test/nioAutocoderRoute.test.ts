@@ -46,7 +46,7 @@ describe('/api/nio-autocoder', () => {
 
     expect(fetch).toHaveBeenCalledTimes(1);
     const [endpoint, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(endpoint).toBe(`${UPSTREAM}?n=6&o=nurse`);
+    expect(endpoint).toBe(`${UPSTREAM}?n=5&o=nurse`);
     expect(init.method).toBe('GET');
     expect((init.headers as Record<string, string>)['Ocp-Apim-Subscription-Key']).toBe('test-api-key');
 
@@ -58,13 +58,13 @@ describe('/api/nio-autocoder', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const fetch = mockFetch();
     await get('?i=hospital&c=0', fetch);
-    expect(fetch.mock.calls[0][0]).toBe(`${UPSTREAM}?n=6&i=hospital`);
+    expect(fetch.mock.calls[0][0]).toBe(`${UPSTREAM}?n=5&i=hospital`);
   });
 
   it('passes both occupation and industry when given', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const fetch = mockFetch();
     await get('?o=nurse&i=hospital', fetch);
-    expect(fetch.mock.calls[0][0]).toBe(`${UPSTREAM}?n=6&o=nurse&i=hospital`);
+    expect(fetch.mock.calls[0][0]).toBe(`${UPSTREAM}?n=5&o=nurse&i=hospital`);
   });
 });
