@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { BundleEntry, MedicationStatement } from "fhir/r4";
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
@@ -31,7 +32,7 @@
 
 {#each resource.reasonReference ?? [] as reason}
   {#if reason.display}
-    Reason: {reason.display}<br>
+    <FieldLabel>Reason</FieldLabel> {reason.display}<br>
   {/if}
 {/each}
 

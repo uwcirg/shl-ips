@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Button } from '@sveltestrap/sveltestrap';
   import type { Observation } from 'fhir/r4';
   import type { GroupUnit, ObservationMembersData } from '$lib/stores/displayUnits';
@@ -50,7 +51,7 @@
       <div>{value}</div>
     {/if}
     {#each notes as note}
-      <div>Note: {note}</div>
+      <div><FieldLabel>Note</FieldLabel> {note}</div>
     {/each}
   </svelte:fragment>
 

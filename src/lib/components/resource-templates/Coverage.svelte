@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { Coverage } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
@@ -40,7 +41,7 @@
   </table>
 {/if}
 {#if resource.network}
-  Network: {resource.network}<br>
+  <FieldLabel>Network</FieldLabel> {resource.network}<br>
 {/if}
 {#if hasChoiceDTField("period", resource)}
   <DateLine fields={choiceDTFields("period", resource)} />

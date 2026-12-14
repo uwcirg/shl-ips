@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { base64toBlob } from '$lib/utils/util';
   import type { DocumentReferencePOLST, ResourceTemplateParams } from '$lib/utils/types';
   
@@ -69,12 +70,12 @@ Text:
 -->
 
 {#if resource.category}
-  <b>Category:</b>
+  <FieldLabel>Category</FieldLabel>
   {resource.category?.[0].coding?.[0].display} (LOINC {resource.category?.[0].coding?.[0].code})
   <br>
 {/if}
 {#if resource.type?.coding}
-  <b>Type:</b>
+  <FieldLabel>Type</FieldLabel>
   <!-- 42348-3 is for "Advance Directive"; per cthon, it's presence here is redundant w/ category above. -->
   {#if resource.type?.coding?.[0]}
     {resource.type?.coding?.[0].display} (LOINC {resource.type?.coding?.[0].code})
@@ -85,20 +86,20 @@ Text:
   <br>
 {/if}
 {#if resource.description}
-  <b>Description:</b> {resource.description}
+  <FieldLabel>Description</FieldLabel> {resource.description}
   <br>
 {/if}
 {#if resource.author?.[0].display}
-  <b>Author:</b> {resource.author[0].display}
+  <FieldLabel>Author</FieldLabel> {resource.author[0].display}
   <br>
 {/if}
 {#if resource.identifier?.[0].system == 'https://mydirectives.com/standards/terminology/namingSystem/setId'}
-  <b>setId:</b> {resource.identifier[0].value}
+  <FieldLabel>setId</FieldLabel> {resource.identifier[0].value}
   <br>
 {/if}
 {#if resource.extension?.[0].url == 'http://hl7.org/fhir/us/ccda/StructureDefinition/VersionNumber'}
   <!-- As of the July '24 this is now a unix time stamp --> 
-  <b>Version number:</b> {resource.extension[0].valueInteger}
+  <FieldLabel>Version number</FieldLabel> {resource.extension[0].valueInteger}
   <br>
 {/if}
 <!-- This is the date that the DocumentReference resource was created, not of interest.
@@ -110,7 +111,7 @@ Text:
 -->
 
 {#if resource.status}
-  <b>Status:</b> {resource.status}
+  <FieldLabel>Status</FieldLabel> {resource.status}
   <br>
 {/if}
 
@@ -118,14 +119,14 @@ Text:
 {#if resource.extension}
   {#each resource.extension as ext}
     {#if ext.url == 'http://hl7.org/fhir/us/pacio-adi/StructureDefinition/adi-document-revoke-status-extension'}
-      <b>Revoke Status:</b> {ext.valueCoding?.code}
+      <FieldLabel>Revoke Status</FieldLabel> {ext.valueCoding?.code}
       <br>
     {/if}
   {/each}
 {/if}
 
 {#if resource.docStatus}
-<b>docStatus:</b> {resource.docStatus}
+<FieldLabel>docStatus</FieldLabel> {resource.docStatus}
 <br>
 {/if}
 {#if resource.description}
@@ -135,7 +136,7 @@ Text:
 
 {#if structuredFields.isPolst && (structuredFields.isCpr || structuredFields.isComfortTreatments || structuredFields.isAdditionalTx || structuredFields.isMedicallyAssisted)}
   <br>
-  <b>POLST Details:</b>
+  <FieldLabel>POLST Details</FieldLabel>
     <ul>
       {#if structuredFields.isCpr}
         <ol>
@@ -185,24 +186,24 @@ Text:
 <!-- FIXME This iteration not ideal - should iterate whether pdf present or not, as created & pdfSignedDate (ill-named) actually refer to the larger context of the DR, not the pdf... as it stands the Personal Advance Care Plan Document won't show created/signed (bug), tho we don't care so much about that one in IPS. 
 -->
   {#if resource.pdfSignedDate}
-    <b>Digitally signed:</b> {new Date(resource.pdfSignedDate).toLocaleString()}
+    <FieldLabel>Digitally signed</FieldLabel> {new Date(resource.pdfSignedDate).toLocaleString()}
     <br>
   {/if}
   {#each resource.content as content}
     {#if content.attachment.data}
       {#if content.attachment.creation}
-        <b>Created:</b> {new Date(content.attachment.creation).toLocaleString()}
+        <FieldLabel>Created</FieldLabel> {new Date(content.attachment.creation).toLocaleString()}
         <br>
       {/if}
       {#if content.attachment.contentType === "application/pdf"}
-        <b>PDF present:</b>
+        <FieldLabel>PDF present</FieldLabel>
         {#await base64toBlob(content.attachment.data, content.attachment.contentType)}
           Loading...
         {:then url}
           <a href={url} target="_blank" rel="noopener noreferrer">View</a>
         {/await}
       {:else if content.attachment.contentType === "text/plain"}
-        <b>Text:</b>
+        <FieldLabel>Text</FieldLabel>
         <p class="attachment-text">{decodeText(content.attachment.data)}</p>
       {/if}
     {/if}

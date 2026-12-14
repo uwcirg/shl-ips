@@ -3,6 +3,7 @@
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import StatusBadge, { GENERIC_STATUSES } from '$lib/components/resource-templates/StatusBadge.svelte';
   import { formatDate, choiceDTFields } from '$lib/utils/util';
 
@@ -113,15 +114,15 @@
     {/each}
   {/if}
   {#if otherFields.length > 0}
-    <ul class="list-unstyled small text-secondary mb-1">
+    <ul class="list-unstyled mb-1">
       {#each otherFields as [key, value]}
-        <li><span class="fw-semibold">{humanize(key)}:</span> {value}</li>
+        <li><FieldLabel>{humanize(key)}</FieldLabel> {value}</li>
       {/each}
     </ul>
   {/if}
   {#if dateField}
-    <DateLine fields={choiceDTFields(dateField, resource)} />
+    <DateLine label={dateLabel} fields={choiceDTFields(dateField, resource)} />
   {:else if periodField}
-    <DateLine period fields={choiceDTFields(periodField, resource)} />
+    <DateLine label={dateLabel} period fields={choiceDTFields(periodField, resource)} />
   {/if}
 </div>

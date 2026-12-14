@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Button, Icon } from '@sveltestrap/sveltestrap';
   import type { BundleEntry, Observation } from "fhir/r4";
   import type { ResourceTemplateParams } from '$lib/utils/types';
@@ -98,7 +99,7 @@
       {#if resource.note}
       {#each resource.note as note}
         {#if note.text}
-          Note: {note.text}<br>
+          <FieldLabel>Note</FieldLabel> {note.text}<br>
         {/if}
       {/each}
       {/if}

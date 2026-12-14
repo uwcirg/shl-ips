@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Badge } from '@sveltestrap/sveltestrap';
   import type { Condition } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
@@ -51,7 +52,7 @@
   <CodeableConcept codeableConcept={resource.code} />
 {/if}
 {#if resource.bodySite?.[0]?.coding?.[0]?.display}
-  Site: {resource.bodySite[0]?.coding?.[0]?.display}<br>
+  <FieldLabel>Site</FieldLabel> {resource.bodySite[0]?.coding?.[0]?.display}<br>
 {/if}
 {#if hasChoiceDTField("onset", resource)}
   <DateLine label="Onset" fields={choiceDTFields("onset", resource)} />

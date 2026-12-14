@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Badge, Button, Icon } from '@sveltestrap/sveltestrap';
   import type { BundleEntry, ExplanationOfBenefit, Procedure, Reference } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
@@ -82,10 +83,10 @@
   <br>
 {/if}
 {#if resource.insurance?.[0]?.coverage?.display}
-  Insurance: {resource.insurance[0].coverage.display}<br>
+  <FieldLabel>Insurance</FieldLabel> {resource.insurance[0].coverage.display}<br>
 {/if}
 {#if resource.procedure?.length === 1}
-  Procedure: {withDetails(procedureName(resource.procedure[0], content.entries), [getCodeLabel(resource.procedure[0].type?.[0])])}<br>
+  <FieldLabel>Procedure</FieldLabel> {withDetails(procedureName(resource.procedure[0], content.entries), [getCodeLabel(resource.procedure[0].type?.[0])])}<br>
 {:else if resource.procedure?.length}
   <Button
     class="my-1"
@@ -125,7 +126,7 @@
   {/if}
 {/if}
 {#if resource.item?.length === 1}
-  Service: {serviceLine(resource.item[0])}<br>
+  <FieldLabel>Service</FieldLabel> {serviceLine(resource.item[0])}<br>
 {:else if resource.item?.length}
   <Button
     class="my-1"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { BundleEntry, CarePlan, CodeableConcept as FhirCodeableConcept, Condition } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
@@ -51,7 +52,7 @@
 {/if}
 
 {#if addressed.length > 0}
-  Addresses: {addressed.join(', ')}<br>
+  <FieldLabel>Addresses</FieldLabel> {addressed.join(', ')}<br>
 {/if}
 
 <!-- Plain text in each item: a CodeableConcept's row layout pulls it away from the bullet -->
@@ -64,7 +65,7 @@
 {/if}
 
 {#if locations.length > 0}
-  Location: {locations.join(', ')}<br>
+  <FieldLabel>Location</FieldLabel> {locations.join(', ')}<br>
 {/if}
 
 {#if resource.period}

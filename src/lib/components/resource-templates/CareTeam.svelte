@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { BundleEntry, CareTeam, Condition, HumanName, Reference, Resource } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
@@ -74,7 +75,7 @@
 {/if}
 
 {#if reasons.length > 0}
-  Reason: {reasons.join(', ')}<br>
+  <FieldLabel>Reason</FieldLabel> {reasons.join(', ')}<br>
 {/if}
 
 {#if members.length > 0}

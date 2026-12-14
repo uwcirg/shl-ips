@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Badge } from '@sveltestrap/sveltestrap';
   import type { BundleEntry, MedicationRequest } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
@@ -31,7 +32,7 @@
 
 {#each resource.reasonReference ?? [] as reason}
   {#if reason.display}
-    Reason: {reason.display}<br>
+    <FieldLabel>Reason</FieldLabel> {reason.display}<br>
   {/if}
 {/each}
 
