@@ -1,0 +1,8 @@
+# docker-compose override to expose the app container's port (3000) to the local VM
+# listens on the local VM at http://localhost:${EXTERNAL_PORT}
+---
+services:
+  odh-app:
+    # Allow override of published port
+    ports:
+      - "127.0.0.1:${EXTERNAL_PORT:-5190}:3000"

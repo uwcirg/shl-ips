@@ -1,0 +1,43 @@
+# The ODH app's dev server in a container, with the repository mounted so changes reload.
+# Add an ingress override to reach it (see README.md):
+#   docker compose -f docker-compose.yaml -f docker-compose.static-ingress.yaml up
+---
+services:
+  odh-app:
+    build:
+      # The repository root: the app needs the workspace package and the root lockfile
+      context: ../..
+      dockerfile: apps/odh-app/Dockerfile
+      target: dev
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+    develop:
+      watch:
+        - action: rebuild
+          path: .env
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: svelte.config.js
+        - action: rebuild
+          path: vite.config.ts
+        - action: rebuild
+          path: ../../packages/odh-autocoder/package.json
+        - action: rebuild
+          path: ../../package-lock.json
+
+    volumes:
+      - ../..:/opt/app
+      # Override specific directories with image layer contents
+      - node_modules:/opt/app/node_modules
+      - svelte-kit:/opt/app/apps/odh-app/.svelte-kit
+      - vite-cache:/opt/app/apps/odh-app/node_modules
+      - package-svelte-kit:/opt/app/packages/odh-autocoder/.svelte-kit
+
+volumes:
+  node_modules:
+  svelte-kit:
+  vite-cache:
+  package-svelte-kit:
