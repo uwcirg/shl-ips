@@ -1,17 +1,19 @@
 <script lang="ts">
   import { Badge } from '@sveltestrap/sveltestrap';
-  import type { DiagnosticReport } from 'fhir/r4';
+  import type { DiagnosticReport, Observation } from 'fhir/r4';
   import { choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
-  import Date from '$lib/components/resource-templates/Date.svelte';
+  import DateLine from '$lib/components/resource-templates/DateLine.svelte';
 
   // Shared look for a DiagnosticReport and its results, used by both the grouped display
   // (DiagnosticReportGroup) and the single-resource template (DiagnosticReport).
-  // Slots: "actions" (top right of the header) and the default slot for result rows, which
-  // should use the `report-result` / `report-result-content` classes, and lead with a
-  // `report-result-marker` (or a GroupSourceDot given that class) so results indent under the report.
+  // Slots: "actions" (top right of the header), "details" (under the date, for more about the
+  // report) and the default slot for result rows, which
+  // should use the `report-result` / `report-result-content` classes. The rows are indented under
+  // the report, with a vertical line down their left side marking them as parts of the report.
   // A GroupShowMore can follow the rows.
-  export let report: DiagnosticReport;
+  // An Observation that has member Observations is shown the same way, under the same header
+  export let report: DiagnosticReport | Observation;
 
   $: category = report.category?.[0]?.coding?.[0];
 </script>
@@ -19,15 +21,13 @@
 <div class="report-card border rounded-4 p-3">
   <div class="report-header">
     <div>
-      {#if category}
-        <Badge color="primary" class="mb-1">{category.display ?? category.code}</Badge><br>
-      {/if}
       {#if report.code}
         <CodeableConcept codeableConcept={report.code} />
       {/if}
       {#if hasChoiceDTField('effective', report)}
-        <span class="report-date">Effective: <Date fields={choiceDTFields('effective', report)} /></span>
+        <DateLine fields={choiceDTFields('effective', report)} />
       {/if}
+      <slot name="details" />
     </div>
     <div class="report-actions">
       <slot name="actions" />
@@ -50,14 +50,13 @@
     gap: 0.75rem;
     margin-bottom: 0.5rem;
   }
-  .report-date {
-    margin-left: 0.5rem;
-    font-size: 0.85rem;
-    color: var(--bs-secondary-color, #6c757d);
-  }
+  /* The line and indent show the results as sub-components of the report */
   .report-results {
     display: flex;
     flex-direction: column;
+    margin-left: 0.25rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid var(--bs-gray-400, #ced4da);
   }
   /* Rows are slotted in by the parent, so they need :global to be styled from here */
   .report-card :global(.report-result) {
@@ -69,16 +68,13 @@
   .report-card :global(.report-result + .report-result) {
     border-top: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.1));
   }
-  /* Empty marker with the size of the group's source dot, so rows indent the same way without one */
-  .report-card :global(.report-result-marker) {
-    flex: 0 0 auto;
-    width: 0.6rem;
-    height: 0.6rem;
-    margin-top: 0.35rem;
-  }
   .report-card :global(.report-result-content) {
     flex: 1 1 auto;
     min-width: 0;
-    overflow-x: auto;
+    /* Long text wraps instead of scrolling. A scroll bar here showed up for overflow of a pixel or
+       two, so the row clips rather than scrolls (with a little margin where supported) */
+    overflow-wrap: anywhere;
+    overflow-x: clip;
+    overflow-clip-margin: 0.25rem;
   }
 </style>

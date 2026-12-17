@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Badge } from '@sveltestrap/sveltestrap';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import type { QuestionnaireResponse } from 'fhir/r4';
@@ -17,15 +18,15 @@
 {#if resource.identifier?.value}
     <Badge color="primary">{resource.identifier.value}</Badge><br>
 {/if}
-Questionnaire reference: <a href={resource.questionnaire} rel="noreferrer noopener" target='_blank'>{resource.questionnaire}</a><br>
-Authored: {resource.authored?.split("T")[0]}
+<FieldLabel>Questionnaire reference</FieldLabel> <a href={resource.questionnaire} rel="noreferrer noopener" target='_blank'>{resource.questionnaire}</a><br>
+<FieldLabel>Authored</FieldLabel> {resource.authored?.split("T")[0]}
 {#if resource.source}
   {#if resource.source.display}
     <br>
-    Source: {resource.source.display}
+    <FieldLabel>Source</FieldLabel> {resource.source.display}
   {:else}
     <br>
-    Source: (unknown)
+    <FieldLabel>Source</FieldLabel> (unknown)
   {/if}
 {/if}
 

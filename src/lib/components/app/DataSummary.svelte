@@ -15,7 +15,8 @@
   import {getFriendlySourceNameBySource} from '$lib/utils/resourceCollectionUtils';
   import { createCategorizedStore, categoryTitle, type UnitMap } from '$lib/stores/categorizedResources';
   import { isUtilityResourceType } from '$lib/config/resource_config';
-  import { unitItems, type DisplayUnit } from '$lib/stores/displayUnits';
+  import { unitItems, unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
+  import type { ReferenceIndex } from '$lib/utils/referenceIndex';
   import { createFilterStore, filterUnits, warmSearchText, type ResourceFilterStore } from '$lib/stores/resourceFilters';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
   import StickyFilters from '$lib/components/app/StickyFilters.svelte';
@@ -44,6 +45,19 @@
     : categorizedStore.unitsStore;
   const referenceIndex = categorizedStore.referenceIndex;
 
+  // Entries a category's templates resolve references against: its own resources plus everything
+  // they reference, which can sit in another category (a CarePlan's Conditions)
+  function categoryEntries(units: DisplayUnit[], index: ReferenceIndex | undefined) {
+    const resources = new Map<string, ResourceHelper>();
+    for (const item of units.flatMap(unitItems)) {
+      resources.set(item.rh.tempId, item.rh);
+      for (const target of index?.referencesOf(item.rh.tempId) ?? []) {
+        resources.set(target.rh.tempId, target.rh);
+      }
+    }
+    return [...resources.values()].map((rh) => ({ resource: rh.resource }));
+  }
+
   // Pages without filtering get a store nothing writes to, which filters nothing
   const contextFilters: ResourceFilterStore | undefined = getContext('resourceFilters');
   export let filters: ResourceFilterStore = contextFilters ?? createFilterStore();
@@ -66,12 +80,19 @@
   }
   onDestroy(() => cancelWarm?.());
 
-  // Utility resources (Practitioner, Organization, ...) are not listed on their own except in
-  // advanced mode. Resources inside a group still show, as part of it.
-  const withoutUtilityResources = (units: DisplayUnit[], advanced: boolean) =>
+  // A Claim that an ExplanationOfBenefit points at is superseded by it: the EoB repeats the claim's
+  // services and adds what was paid
+  const isSupersededClaim = (rh: ResourceHelper, index: ReferenceIndex | undefined) =>
+    rh.resource.resourceType === 'Claim' && (index?.referencedBy(rh.tempId, 'ExplanationOfBenefit').length ?? 0) > 0;
+
+  // Utility resources (Practitioner, Organization, ...) and superseded Claims are not listed on
+  // their own except in advanced mode. Resources inside a group still show, as part of it.
+  const withoutHiddenResources = (units: DisplayUnit[], advanced: boolean, index: ReferenceIndex | undefined) =>
     advanced
       ? units
-      : units.filter((unit) => unit.kind !== 'single' || !isUtilityResourceType(unit.item.rh.resource.resourceType));
+      : units.filter((unit) => unit.kind !== 'single' || !(
+          isUtilityResourceType(unit.item.rh.resource.resourceType) || isSupersededClaim(unit.item.rh, index)
+        ));
 
   let categoryDataToDisplay: Readable<UnitMap> = derived(
     [unitsStore, categorizedStore.referenceIndex, filters, mode],
@@ -80,7 +101,7 @@
       const filtered = filterUnits($unitsStore, $filters, { index: $referenceIndex });
       let result: UnitMap = {};
       const add = (category: string) => {
-        const units = withoutUtilityResources(filtered[category] ?? [], advanced);
+        const units = withoutHiddenResources(filtered[category] ?? [], advanced, $referenceIndex);
         if (units.length > 0) result[category] = units;
       };
       if (categories.length === 0) {
@@ -210,7 +231,7 @@
       {@const truncate = summary && !$filtersActive}
       {@const unitsToDisplay = truncate ? units.slice(0, 5) : units}
       <!-- Entries come from the unfiltered units so references still resolve -->
-      {@const valuesAsBundleEntries = ($unitsStore[category] ?? units).flatMap(unitItems).map((item) => ({ resource: item.rh.resource }))}
+      {@const valuesAsBundleEntries = categoryEntries($unitsStore[category] ?? units, $referenceIndex)}
       {@const totalOthers = units.length - unitsToDisplay.length}
       <div id={`${category}`}></div>
       <CategoryView
@@ -220,7 +241,7 @@
         seeAllFn={truncate ? () => goto(`/data/manage/${category}`) : undefined}
       >
         <div slot="resources">
-          {#each unitsToDisplay as unit, index}
+          {#each unitsToDisplay as unit, index (unitKey(unit))}
             {@const sourceNames = unitSourceNames(unit, $colorMap)}
             {@const sourceName = sourceNames[0]}
             <Row class={(index > 0 ? "border-top pt-2 mt-2" : "") + " source-row"} style="overflow-x: clip; position: relative; flex-wrap: wrap;">

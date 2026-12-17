@@ -3,6 +3,9 @@ import GenericResource from '$lib/components/resource-templates/GenericResource.
 
 import AdvanceDirective from '$lib/components/resource-templates/AdvanceDirective.svelte';
 import AllergyIntolerance from '$lib/components/resource-templates/AllergyIntolerance.svelte';
+import CarePlan from '$lib/components/resource-templates/CarePlan.svelte';
+import CareTeam from '$lib/components/resource-templates/CareTeam.svelte';
+import Claim from '$lib/components/resource-templates/Claim.svelte';
 import Condition from '$lib/components/resource-templates/Condition.svelte';
 import Coverage from '$lib/components/resource-templates/Coverage.svelte';
 import Device from '$lib/components/resource-templates/Device.svelte';
@@ -14,6 +17,7 @@ import Goal from '$lib/components/resource-templates/Goal.svelte';
 import Immunization from '$lib/components/resource-templates/Immunization.svelte';
 import Location from '$lib/components/resource-templates/Location.svelte';
 import Medication from '$lib/components/resource-templates/Medication.svelte';
+import MedicationAdministration from '$lib/components/resource-templates/MedicationAdministration.svelte';
 import MedicationRequest from '$lib/components/resource-templates/MedicationRequest.svelte';
 import MedicationStatement from '$lib/components/resource-templates/MedicationStatement.svelte';
 import Observation from '$lib/components/resource-templates/Observation.svelte';
@@ -23,6 +27,8 @@ import Practitioner from '$lib/components/resource-templates/Practitioner.svelte
 import Procedure from '$lib/components/resource-templates/Procedure.svelte';
 import QuestionnaireResponse from '$lib/components/resource-templates/QuestionnaireResponse.svelte';
 import ObservationGroup from '$lib/components/resource-templates/ObservationGroup.svelte';
+import ObservationMembersGroup from '$lib/components/resource-templates/ObservationMembersGroup.svelte';
+import MedicationGroup from '$lib/components/resource-templates/MedicationGroup.svelte';
 import DiagnosticReportGroup from '$lib/components/resource-templates/DiagnosticReportGroup.svelte';
 import DeviceUseStatementGroup from '$lib/components/resource-templates/DeviceUseStatementGroup.svelte';
 import EncounterGroup from '$lib/components/resource-templates/EncounterGroup.svelte';
@@ -96,6 +102,21 @@ export const RESOURCE_CONFIG: Record<string, any> = {
       component: AllergyIntolerance,
       sortFields: ['onset', 'lastOccurrence', 'recordedDate']
     },
+    'CarePlan': {
+      category: 'Care Plans',
+      component: CarePlan,
+      sortFields: ['period']
+    },
+    'CareTeam': {
+      category: 'Care Teams',
+      component: CareTeam,
+      sortFields: ['period']
+    },
+    'Claim': {
+      category: 'Claims',
+      component: Claim,
+      sortFields: ['created', 'billablePeriod']
+    },
     'Condition': {
       category: 'Conditions',
       component: Condition,
@@ -157,6 +178,11 @@ export const RESOURCE_CONFIG: Record<string, any> = {
     'Medication': {
       category: 'Medications',
       component: Medication,
+    },
+    'MedicationAdministration': {
+      category: 'Medications',
+      component: MedicationAdministration,
+      sortFields: ['effective']
     },
     'MedicationRequest': {
       category: 'Medications',
@@ -227,6 +253,8 @@ export const isUtilityResourceType = (resourceType: string) => UTILITY_RESOURCE_
 // Unlike RESOURCE_CONFIG these take `unit` rather than `content`.
 export const GROUP_COMPONENTS: Record<string, ComponentType> = {
   observationSeries: ObservationGroup,
+  observationMembers: ObservationMembersGroup,
+  medication: MedicationGroup,
   diagnosticReport: DiagnosticReportGroup,
   deviceUseStatement: DeviceUseStatementGroup,
   encounter: EncounterGroup,
