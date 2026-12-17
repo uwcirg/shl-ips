@@ -84,7 +84,7 @@
         <span class="reading-source">
           {#if showSources && name}
             <GroupSourceDot source={member.source} />
-            {name}
+            <span class="text-truncate" title={name}>{name}</span>
           {/if}
         </span>
         {#if advanced && onView}
@@ -140,9 +140,11 @@
     flex: 1 1 auto;
     font-weight: 600;
   }
+  /* Gives way to the date and value when space runs out: a long source name is cut short */
   .reading-source {
     display: flex;
     align-items: center;
+    min-width: 0;
     gap: 0.4rem;
     font-size: 0.8rem;
     color: var(--bs-secondary-color, #6c757d);

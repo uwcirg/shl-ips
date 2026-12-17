@@ -10,7 +10,7 @@
 <div class="border container-fluid d-flex align-items-center justify-content-center p-2 {classes}" style="background-color: white;">
   <Nav pills class="nav-justified w-100">
     <NavItem class="mx-1 flex-grow-0" style="width: min-content !important">
-      <NavLink href="/home" active={activeItem === "home"} class="d-flex align-items-center justify-content-center rounded-5 px-3 py-0" style="line-height: 1; height: 100%">
+      <NavLink href="/dashboard" active={activeItem === "home"} class="d-flex align-items-center justify-content-center rounded-5 px-3 py-0" style="line-height: 1; height: 100%">
         <Icon class="fs-4" name="house-door"/>
       </NavLink>
     </NavItem>
