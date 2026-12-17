@@ -131,6 +131,53 @@ describe('ResourceCollection', () => {
       expect(result).toHaveLength(2);
       expect(Object.keys(get(collection.resources))).toHaveLength(2);
     });
+
+    it('notifies subscribers once for the whole batch', () => {
+      const collection = new ResourceCollection(patient('p1'));
+      const subscriber = vi.fn();
+      const unsubscribe = collection.resources.subscribe(subscriber);
+      subscriber.mockClear(); // drop the immediate call on subscribe
+
+      collection.addResources([observation('o1'), observation('o2', { status: 'amended' }), observation('o3', { status: 'preliminary' })]);
+
+      expect(subscriber).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    });
+
+    it('points resources that come before the patient in the batch at that patient', () => {
+      const collection = new ResourceCollection();
+      const [obs] = collection.addResources([observation('o1'), patient('p1')]);
+
+      expect(get(collection.patient)?.id).toBe('p1');
+      expect((get(collection.resources)[obs.tempId].resource as any).subject).toEqual({ reference: 'Patient/p1' });
+    });
+
+    it('selects the first Patient in the batch when none is selected yet', () => {
+      const collection = new ResourceCollection();
+      collection.addResources([patient('p1'), patient('p2')]);
+
+      expect(get(collection.patient)?.id).toBe('p1');
+    });
+
+    it('keeps the already-selected patient and points new resources at it', () => {
+      const collection = new ResourceCollection(patient('p1'));
+      const [, obs] = collection.addResources([patient('p2'), observation('o1')]);
+
+      expect(get(collection.patient)?.id).toBe('p1');
+      expect((obs.resource as any).subject).toEqual({ reference: 'Patient/p1' });
+    });
+
+    it('deduplicates by content within a single batch, keeping the first', () => {
+      const collection = new ResourceCollection();
+      const [first] = collection.addResources([
+        observation('o1', { note: [{ text: 'same' }] }),
+        observation('o2', { note: [{ text: 'same' }] })
+      ]);
+
+      const stored = Object.values(get(collection.resources));
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toBe(first);
+    });
   });
 
   describe('updateResource', () => {

@@ -2,10 +2,10 @@
   import { getContext } from 'svelte';
   import { writable, derived } from 'svelte/store';
   import { get } from 'svelte/store';
-  import { Button, Icon, Offcanvas, Spinner } from '@sveltestrap/sveltestrap';
+  import { Button, Icon, Offcanvas, Progress, Spinner } from '@sveltestrap/sveltestrap';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection';
   import { METHOD_NAMES } from '$lib/config/config';
-  import DatasetStatusLoader from '$lib/components/app/DatasetStatusLoader.svelte';
+  import { StateManager } from '$lib/utils/StateManager';
   import FHIRResourceList from '$lib/components/app/FHIRResourceList.svelte';
   import FHIRDataService from '$lib/utils/FHIRDataService';
   import DashboardActionButton from '$lib/components/dashboard/DashboardActionButton.svelte';
@@ -24,7 +24,7 @@
   
   let ocDataset: any;
 
-  // Kept up to date as the user's data changes, e.g. when the dataset is re-imported
+  // Follows the dataset in userResources, where it is replaced and updated as its pages load in
   $: if (dataset && $userResources) {
     let { category, method, source } = dataset.collection.getTags();
     ocDataset = $userResources?.[category]?.[method]?.[source];
@@ -32,6 +32,18 @@
       describeDataset(ocDataset.collection);
     }
   }
+
+  // The dataset's status, followed like the dataset itself
+  $: status = ocDataset?.status as StateManager | undefined;
+  $: datasetLoading = $status?.state === StateManager.State.LOADING;
+  $: failed = $status?.state === StateManager.State.ERROR;
+  // How far along loading is (0 to 1), once its first page is in
+  $: progress = datasetLoading ? $status?.progress : undefined;
+  // Until the first page is in, the dataset holds only its Patient, so there is nothing to list yet
+  $: showList = !datasetLoading || progress !== undefined;
+  // Height of the loading bar under the header
+  const BAR_HEIGHT = 4;
+
   // Opens when given a dataset (again, even the same one), but not when the user's data changes:
   // that would reopen it after the user closed it, as other datasets load in the background
   $: open(dataset);
@@ -45,7 +57,7 @@
   function describeDataset(collection: ResourceCollection) {
     let { method, sourceName } = collection.getTags();
     let methodName = METHOD_NAMES[method]?.name;
-  
+
     let sourceString = sourceName ?? "Unknown source";
     let methodString = methodName ? ` (${methodName})` : "";
     name = `${sourceString}${methodString}`;
@@ -98,7 +110,17 @@
     >
       <div class="flex-shrink-0">
         {#if date} <!-- Updates the date if it changes after the offcanvas renders -->
-          <Icon name="calendar-check"/> {date}
+          <!-- The date's icon shows how loading is going -->
+          <span role="status" class="mx-1">
+            {#if datasetLoading}
+              <Spinner size="sm" color="secondary" /><span class="visually-hidden">Loading</span>
+            {:else if failed}
+              <Icon name="exclamation-triangle-fill" class="text-warning" title="Not all of this data could be loaded" /><span class="visually-hidden">Not all of this data could be loaded</span>
+            {:else}
+              <Icon name="calendar-check"/>
+            {/if}
+          </span>
+          {date}
         {/if}
       </div>
       <div class="ms-3 flex-shrink-0">
@@ -130,27 +152,60 @@
         </Button>
       </div>
     </div>
+    {#if ocDataset && isOpen && progress !== undefined}
+      <!-- Out of the scrolling list, so it stays in view. flex-shrink-0, since a Progress hides its
+           overflow and would otherwise be the first thing squeezed to nothing. Progress runs its
+           value through parseInt, so give it a whole-number percentage. -->
+      <Progress
+        value={Math.round(progress * 100)}
+        max={100}
+        color="primary"
+        class="rounded-0 flex-shrink-0"
+        style="height: {BAR_HEIGHT}px;"
+        aria-label="Loading"
+      />
+    {/if}
     <div class="d-flex flex-column flex-grow-1 overflow-auto">
       {#if ocDataset && isOpen} <!-- Page freezes without this check -->
-        <DatasetStatusLoader status={ocDataset.status} size="md">
-          <div slot="loader" class="d-flex flex-grow-1 justify-content-center align-items-center py-5">
+        {#if showList}
+          <!-- While loading, the records so far are listed here, under the loading bar -->
+          <div class="dataset-resource-list d-flex flex-column w-100">
+            <!-- Rebuilt when the dataset's collection is replaced: on its first page, and at the end of a
+                 reload. Keyed by id, since Svelte treats an object key as changed on every update. -->
+            {#key ocDataset.collection.id}
+              <FHIRResourceList
+                resourceCollection={ocDataset.collection}
+                loading={datasetLoading}
+                bind:submitting={$loading}
+                scroll={false}
+                on:status-update={ ({ detail }) => { /*updateStatus(detail)*/ } }
+                on:error={ ({ detail }) => { /*showError(detail)*/ } }
+              />
+            {/key}
+          </div>
+        {:else}
+          <div class="d-flex flex-grow-1 justify-content-center align-items-center py-5">
             <Spinner size="md" color="secondary" />
           </div>
-          <FHIRResourceList
-            resourceCollection={ocDataset.collection}
-            bind:submitting={$loading}
-            scroll={false}
-            on:status-update={ ({ detail }) => { /*updateStatus(detail)*/ } }
-            on:error={ ({ detail }) => { /*showError(detail)*/ } }
-          />
-        </DatasetStatusLoader>
+        {/if}
       {/if}
     </div>
     {#if $$slots['action-button-start'] || $$slots['action-button-end']}
+      <!-- Actions get the dataset's current collection (it is replaced as the dataset loads in), and
+           whether it is still loading, so they can wait until it is complete -->
       <div class="flex-shrink-0 d-flex justify-content-between align-items-center gap-2 pt-3">
-        <div><slot name="action-button-start" /></div>
-        <div><slot name="action-button-end" /></div>
+        <div><slot name="action-button-start" loading={datasetLoading} collection={ocDataset?.collection} /></div>
+        <div><slot name="action-button-end" loading={datasetLoading} collection={ocDataset?.collection} /></div>
       </div>
     {/if}
   </div>
 </Offcanvas>
+
+<style>
+  /* The list sits right under the header's rounded top, so its first section has square top corners */
+  .dataset-resource-list :global(.accordion-item:first-of-type),
+  .dataset-resource-list :global(.accordion-item:first-of-type > .accordion-header .accordion-button) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+</style>

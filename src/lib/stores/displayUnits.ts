@@ -55,6 +55,11 @@ export interface Grouper<T = unknown> {
 export const unitItems = (unit: DisplayUnit): CategorizedResource[] =>
   unit.kind === 'single' ? [unit.item] : unit.members;
 
+// A key that stays with a unit as the list around it changes, for keyed {#each} blocks. A resource
+// has at most one standalone row, and a group's key is unique within its grouper.
+export const unitKey = (unit: DisplayUnit): string =>
+  unit.kind === 'single' ? `single:${unit.item.rh.tempId}` : `${unit.groupType}:${unit.key}`;
+
 export const OBSERVATION_SERIES = 'observationSeries';
 
 export interface ObservationSeriesData {
