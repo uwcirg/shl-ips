@@ -2,7 +2,7 @@
   import { getContext } from 'svelte';
   import { writable, derived } from 'svelte/store';
   import { get } from 'svelte/store';
-  import { Button, Col, Icon, Offcanvas, Progress, Spinner, Row } from '@sveltestrap/sveltestrap';
+  import { Button, Icon, Offcanvas, Progress, Spinner } from '@sveltestrap/sveltestrap';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection';
   import { METHOD_NAMES } from '$lib/config/config';
   import { StateManager } from '$lib/utils/StateManager';
@@ -24,10 +24,6 @@
   
   let ocDataset: any;
 
-  // Opens whenever the parent passes a dataset to show, the same one again included. This depends
-  // only on `dataset`: userResources changes as the dataset's pages load in, and must not reopen it.
-  $: if (dataset) open();
-
   // Follows the dataset in userResources, where it is replaced and updated as its pages load in
   $: if (dataset && $userResources) {
     let { category, method, source } = dataset.collection.getTags();
@@ -45,8 +41,7 @@
   $: progress = datasetLoading ? $status?.progress : undefined;
   // Until the first page is in, the dataset holds only its Patient, so there is nothing to list yet
   $: showList = !datasetLoading || progress !== undefined;
-  // The loading bar under the header has a fixed height, like the header and footer, which the
-  // scrolling list leaves room for while it shows
+  // Height of the loading bar under the header
   const BAR_HEIGHT = 4;
 
   // Opens when given a dataset (again, even the same one), but not when the user's data changes:
@@ -99,6 +94,7 @@
       </div>
     {/if}
     <div class="
+        flex-shrink-0
         d-flex
         justify-content-between
         align-items-center
@@ -157,61 +153,52 @@
       </div>
     </div>
     {#if ocDataset && isOpen && progress !== undefined}
-      <!-- Out of the scrolling list, so it stays in view. Progress runs its value through parseInt,
-           so give it a whole-number percentage. -->
+      <!-- Out of the scrolling list, so it stays in view. flex-shrink-0, since a Progress hides its
+           overflow and would otherwise be the first thing squeezed to nothing. Progress runs its
+           value through parseInt, so give it a whole-number percentage. -->
       <Progress
         value={Math.round(progress * 100)}
         max={100}
         color="primary"
-        class="rounded-0"
+        class="rounded-0 flex-shrink-0"
         style="height: {BAR_HEIGHT}px;"
         aria-label="Loading"
       />
     {/if}
-    <div class="d-flex w-100" style="height: calc(100% - {ocDataset && isOpen && progress !== undefined ? 100 + BAR_HEIGHT : 100}px);">
-      <Col class="d-flex pe-0 h-100 w-100" style="overflow: auto">
-        {#if ocDataset && isOpen} <!-- Page freezes without this check -->
-          {#if showList}
-            <!-- While loading, the records so far are listed here, under the loading bar -->
-            <div class="dataset-resource-list d-flex flex-column w-100">
-              <!-- Rebuilt when the dataset's collection is replaced: on its first page, and at the end of a
-                   reload. Keyed by id, since Svelte treats an object key as changed on every update. -->
-              {#key ocDataset.collection.id}
-                <FHIRResourceList
-                  resourceCollection={ocDataset.collection}
-                  loading={datasetLoading}
-                  bind:submitting={$loading}
-                  scroll={false}
-                  on:status-update={ ({ detail }) => { /*updateStatus(detail)*/ } }
-                  on:error={ ({ detail }) => { /*showError(detail)*/ } }
-                />
-              {/key}  
-            </div>
-          {:else}
-            <div class="d-flex justify-content-center align-items-center w-100">
-              <Spinner size="md" color="secondary" />
-            </div>
-          {/if}
+    <div class="d-flex flex-column flex-grow-1 overflow-auto">
+      {#if ocDataset && isOpen} <!-- Page freezes without this check -->
+        {#if showList}
+          <!-- While loading, the records so far are listed here, under the loading bar -->
+          <div class="dataset-resource-list d-flex flex-column w-100">
+            <!-- Rebuilt when the dataset's collection is replaced: on its first page, and at the end of a
+                 reload. Keyed by id, since Svelte treats an object key as changed on every update. -->
+            {#key ocDataset.collection.id}
+              <FHIRResourceList
+                resourceCollection={ocDataset.collection}
+                loading={datasetLoading}
+                bind:submitting={$loading}
+                scroll={false}
+                on:status-update={ ({ detail }) => { /*updateStatus(detail)*/ } }
+                on:error={ ({ detail }) => { /*showError(detail)*/ } }
+              />
+            {/key}
+          </div>
+        {:else}
+          <div class="d-flex flex-grow-1 justify-content-center align-items-center py-5">
+            <Spinner size="md" color="secondary" />
+          </div>
         {/if}
-      </Col>
+      {/if}
     </div>
     {#if $$slots['action-button-start'] || $$slots['action-button-end']}
+      <!-- Actions get the dataset's current collection (it is replaced as the dataset loads in), and
+           whether it is still loading, so they can wait until it is complete -->
       <div class="flex-shrink-0 d-flex justify-content-between align-items-center gap-2 pt-3">
-        <div><slot name="action-button-start" /></div>
-        <div><slot name="action-button-end" /></div>
+        <div><slot name="action-button-start" loading={datasetLoading} collection={ocDataset?.collection} /></div>
+        <div><slot name="action-button-end" loading={datasetLoading} collection={ocDataset?.collection} /></div>
       </div>
     {/if}
   </div>
-  <Row class="d-flex pe-0" style="height: 50px">
-    <Col class="d-flex justify-content-start align-items-end" style="padding-top: 1rem">
-      <!-- Actions get the dataset's current collection (it is replaced as the dataset loads in), and
-           whether it is still loading, so they can wait until it is complete -->
-      <slot name="action-button-start" loading={datasetLoading} collection={ocDataset?.collection} />
-    </Col>
-    <Col class="d-flex justify-content-end align-items-end" style="padding-top: 1rem">
-      <slot name="action-button-end" loading={datasetLoading} collection={ocDataset?.collection} />
-    </Col>
-  </Row>
 </Offcanvas>
 
 <style>
