@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
     import { formatDate } from '$lib/utils/util';
     import { Badge, Button, Icon } from '@sveltestrap/sveltestrap';
     import { onMount } from 'svelte';
@@ -70,28 +71,28 @@
 {/if}
 
 {#if resource.birthDate}
-    Birth Date: {formatDate(resource.birthDate)}<br>
+    <FieldLabel>Birth Date</FieldLabel> {formatDate(resource.birthDate)}<br>
 {/if}
 {#if resource.gender}
-    Gender: {resource.gender ?? ""}<br>
+    <FieldLabel>Gender</FieldLabel> {resource.gender ?? ""}<br>
 {/if}
 {#if genderIdentityCodeableConcept}
-    Gender Identity: <CodeableConceptTemplate codeableConcept={genderIdentityCodeableConcept} />
+    <FieldLabel>Gender Identity</FieldLabel> <CodeableConceptTemplate codeableConcept={genderIdentityCodeableConcept} />
 {/if}
 {#if pronounsCodeableConcept}
-    Pronouns: <CodeableConceptTemplate codeableConcept={pronounsCodeableConcept} />
+    <FieldLabel>Pronouns</FieldLabel> <CodeableConceptTemplate codeableConcept={pronounsCodeableConcept} />
 {/if}
 {#if sexCharacteristicsCodeableConcept}
     Sex Characteristic Variations? <CodeableConceptTemplate codeableConcept={sexCharacteristicsCodeableConcept} />
 {/if}
 {#if religionCodeableConcept}
-    Religion: <CodeableConceptTemplate codeableConcept={religionCodeableConcept} />
+    <FieldLabel>Religion</FieldLabel> <CodeableConceptTemplate codeableConcept={religionCodeableConcept} />
 {/if}
 {#if culturalBackground}
-    Cultural Background: {culturalBackground}<br>
+    <FieldLabel>Cultural Background</FieldLabel> {culturalBackground}<br>
 {/if}
 {#if communityAffiliation}
-    Community Affiliation: {communityAffiliation}<br>
+    <FieldLabel>Community Affiliation</FieldLabel> {communityAffiliation}<br>
 {/if}
 {#if resource.telecom || resource.address || resource.contact}
     <Button
@@ -155,7 +156,7 @@
             {/if}
             {#if resource.contact}
                 {#each resource.contact as contact}
-                    <strong>Emergency Contact:</strong><br>
+                    <FieldLabel>Emergency Contact</FieldLabel><br>
                     {#if contact.relationship}
                         {#each contact.relationship as relationship, index}
                             {#if relationship.coding && relationship.coding[0].display}

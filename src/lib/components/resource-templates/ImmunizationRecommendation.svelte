@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { ImmunizationRecommendation } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
@@ -33,7 +34,7 @@
 {/if}
 
 {#if hasChoiceDTField("date", resource)}
-  Recommendation Date: {resource.date.split('T')[0]}
+  <FieldLabel>Recommendation Date</FieldLabel> {resource.date.split('T')[0]}
   <!-- <Date fields={choiceDTFields("date", resource)} /> -->
   <br>
 {/if}

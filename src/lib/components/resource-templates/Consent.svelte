@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import type { Consent } from 'fhir/r4';
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
@@ -16,6 +17,6 @@
   <br>
 {/if}
 {#if resource.provision?.code}
-  <strong>Intent:</strong><br>
+  <FieldLabel>Intent</FieldLabel><br>
   <CodeableConcept codeableConcept={resource.provision?.code} />
 {/if}
