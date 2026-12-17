@@ -2,7 +2,9 @@
 
 A standalone page for recording health-related work information. The user describes their current and past jobs in their own words. Each one is matched to standard occupation and industry codes by the NIOSH autocoder, and the user reviews the codes before saving. The result can be downloaded as a FHIR R4 Bundle of [Occupational Data for Health](http://hl7.org/fhir/us/odh/) Observations.
 
-The form and the autocoder endpoint come from [`odh-autocoder`](../../packages/odh-autocoder). This app only adds the page, its own secrets, and an access check. It has no accounts, storage or other features of the main app.
+A dropdown above the form switches between the package's job coders. One gives each job separate occupation and industry fields (`JobFieldsCoder`). The other, which is experimental, codes one free-text description as both (`JobDescriptionCoder`). Values entered so far are kept when switching. To offer another coder, add it to `JOB_CODERS` in `src/routes/+page.svelte`.
+
+The form and the autocoder endpoint come from [`odh-autocoder`](../../packages/odh-autocoder). This app only adds the page, its own secrets, an access check, and the coder choice. It has no accounts, storage or other features of the main app.
 
 ## Setup
 
@@ -36,6 +38,26 @@ Running the production build:
 ```bash
 node --env-file=.env build    # or set the variables in the environment; PORT defaults to 3000
 ```
+
+### In Docker
+
+The dev server can also run in a container. Run these from this directory, with `.env` set up as above. `Dockerfile` builds from the repository root, because the app needs the workspace package and the root lockfile. The repository is mounted into the container, so changes reload as they do outside it.
+
+```bash
+# On 127.0.0.1:${EXTERNAL_PORT:-5190}
+docker compose -f docker-compose.yaml -f docker-compose.static-ingress.yaml up --build
+
+# Behind Traefik, at https://${SERVER_NAME} (needs the external_web network)
+docker compose -f docker-compose.yaml -f docker-compose.traefik-ingress.yaml up --build
+```
+
+| Variable (`.env`) | |
+|---|---|
+| `EXTERNAL_PORT` | Static ingress: the port to publish on, default 5190 |
+| `SERVER_NAME` | Traefik ingress: the host name to route to the app. The dev server only accepts requests for this name and localhost. |
+| `COMPOSE_PROJECT_NAME` | Traefik ingress: names the router, so each deployment on a host needs a different one |
+
+`.env` isn't copied into the image (see `Dockerfile.dockerignore`). Compose passes it to the container at runtime.
 
 ## Access control
 

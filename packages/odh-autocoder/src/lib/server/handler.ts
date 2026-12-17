@@ -12,7 +12,7 @@ export interface AutocoderHandlerOptions {
 	apiKey: string | undefined | (() => string | undefined);
 	/** Autocoder API endpoint. Defaults to DEFAULT_AUTOCODER_API_URL. */
 	apiUrl?: string;
-	/** Number of suggestions to request (the API's n parameter). Defaults to 6. */
+	/** Number of suggestions to request (the API's n parameter). Defaults to 5. */
 	maxResults?: number;
 	/**
 	 * Access check run before anything else. Return false to reject with 403. Leave unset when
@@ -80,7 +80,7 @@ function describeShape(content: unknown): string {
  */
 export function createAutocoderHandler(options: AutocoderHandlerOptions): RequestHandler {
 	const apiUrl = options.apiUrl ?? DEFAULT_AUTOCODER_API_URL;
-	const maxResults = options.maxResults ?? 6;
+	const maxResults = options.maxResults ?? 5;
 
 	return async (event) => {
 		if (options.authorize && !(await options.authorize(event))) {

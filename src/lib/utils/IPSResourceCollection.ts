@@ -99,7 +99,7 @@ export class IPSResourceCollection extends ResourceCollection {
         }
     }
 
-    addResource(resource: Resource): ResourceHelper {
+    protected _prepareResource(resource: Resource): Resource {
         // Remove system identifier from IPS resources
         if (resource.identifier) {
             resource.identifier = resource.identifier.filter(i => i.system !== IDENTIFIER_SYSTEM);
@@ -107,7 +107,7 @@ export class IPSResourceCollection extends ResourceCollection {
                 delete resource.identifier;
             }
         }
-        return super.addResource(resource);
+        return resource;
     }
 
     addResources(resources:Resource[]): ResourceHelper[] {

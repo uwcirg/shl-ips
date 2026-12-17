@@ -29,15 +29,34 @@ createCategorizedStore(input, {
 ***/
 
 import type { ComponentType } from 'svelte';
-import { type Readable, derived } from 'svelte/store';
+import { type Readable, derived, get } from 'svelte/store';
 import type { Resource } from 'fhir/r4';
 import type { ResourceHelper } from '$lib/utils/ResourceHelper';
 import { RESOURCE_CONFIG as defaultResourceConfig, RESOURCE_TYPE_FALLBACK_KEY, type CategoryRule } from '$lib/config/resource_config';
 import { getFHIRDateAndPrecision } from '$lib/utils/util';
 import { ReferenceIndex } from '$lib/utils/referenceIndex';
 import { buildDisplayUnits, defaultGroupers, type DisplayUnit, type Grouper } from '$lib/stores/displayUnits';
+import type { ResourceCollection } from '$lib/utils/ResourceCollection';
+import { getDatasetKey } from '$lib/utils/resourceCollectionUtils';
+import { PLACEHOLDER_SYSTEM } from '$lib/config/config';
 
 export type ResourceInput = Array<{ source: string, resources: ResourceHelper[] }>;
+
+/**
+ * The input for createCategorizedStore from the user's datasets: each dataset's resources, under
+ * the name its source is shown under (sourceLabels, from getSourceLabels, keyed by dataset key).
+ * Placeholder Patients, made for sources that had no Patient of their own, are left out.
+ */
+export function buildResourceInput(collections: ResourceCollection[], sourceLabels: Map<string, string>): ResourceInput {
+  return collections.map((collection) => {
+    const tags = collection.getTags();
+    const resources = Object.values(get(collection.resources)).filter(rh =>
+      !(rh.resource.resourceType === 'Patient' &&
+        rh.resource?.meta?.tag?.find(t => t.system === PLACEHOLDER_SYSTEM))
+    );
+    return { source: sourceLabels.get(getDatasetKey(tags)) ?? tags.sourceName, resources };
+  });
+}
 
 // Returning undefined leaves a resource out of the units shown to the user: it gets no row of its
 // own, but still takes part in grouping and reference lookups (e.g. a resource that is only
@@ -158,11 +177,35 @@ export function defaultSort(a: Resource, b: Resource, config: ResourceConfig, op
 }
 export { defaultResourceConfig }; // exported as a building block, not an implicit global
 
-// Display title for a category: pluralized unless it is already a configured category name
+// Words whose plural is irregular or the same as the singular
+const IRREGULAR_PLURALS: Record<string, string> = {
+  Person: 'People',
+  Evidence: 'Evidence',
+  Knowledge: 'Knowledge',
+  Media: 'Media',
+};
+
+function pluralize(word: string): string {
+  if (word in IRREGULAR_PLURALS) return IRREGULAR_PLURALS[word];
+  if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
+  if (/(s|x|z|ch|sh)$/i.test(word)) return `${word}es`;
+  return `${word}s`;
+}
+
+// Display title for a resource type: words split apart and the last one pluralized,
+// e.g. FamilyMemberHistory -> Family Member Histories
+export function resourceTypeTitle(resourceType: string): string {
+  const words = resourceType.replace(/([a-z\d])([A-Z])/g, '$1 $2').split(' ');
+  words[words.length - 1] = pluralize(words[words.length - 1]);
+  return words.join(' ');
+}
+
+// Display title for a category: as is when it is a configured category name, else
+// treated as a resource type
 export const categoryTitle = (category: string) =>
   Object.values(defaultResourceConfig).find(
     (cr) => cr.category === category || cr.categoryRules?.some((rule: { category: string }) => rule.category === category)
-  ) ? category : `${category}s`;
+  ) ? category : resourceTypeTitle(category);
 
 export function getResourceRenderInfo(
   resource: Resource,

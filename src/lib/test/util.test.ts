@@ -17,9 +17,11 @@ import {
   isValidUrl,
   clearURLOfParams,
   getDemographicsFromPatient,
+  getFirstName,
   constructPatientResource,
   buildPatientSearchQuery,
   fetchEverything,
+  missingReferenceTargets,
   download,
   randomStringWithEntropy
 } from '$lib/utils/util';
@@ -287,6 +289,45 @@ describe('getEntry', () => {
   });
 });
 
+describe('missingReferenceTargets', () => {
+  const BASE = 'https://fhir.example.com/fhir';
+  const asObject = (missing: Map<string, Set<string>>) =>
+    Object.fromEntries([...missing].map(([type, ids]) => [type, [...ids].sort()]));
+
+  it('lists referenced resources that are not present, by type', () => {
+    const resources = [
+      { resourceType: 'MedicationRequest', id: 'mr1', medicationReference: { reference: 'Medication/m1' }, requester: { reference: 'Practitioner/p1' } },
+      { resourceType: 'MedicationRequest', id: 'mr2', medicationReference: { reference: 'Medication/m2' }, reasonReference: [{ reference: 'Condition/c1' }] },
+      { resourceType: 'Condition', id: 'c1' }
+    ] as any;
+    expect(asObject(missingReferenceTargets(resources, BASE))).toEqual({
+      Medication: ['m1', 'm2'],
+      Practitioner: ['p1']
+    });
+  });
+
+  it('reads versioned references and absolute ones on the server, and lists each target once', () => {
+    const resources = [
+      { resourceType: 'MedicationRequest', id: 'mr1', medicationReference: { reference: `${BASE}/Medication/m1` } },
+      { resourceType: 'MedicationRequest', id: 'mr2', medicationReference: { reference: 'Medication/m1/_history/3' } }
+    ] as any;
+    expect(asObject(missingReferenceTargets(resources, `${BASE}/`))).toEqual({ Medication: ['m1'] });
+  });
+
+  it('leaves out Patients, contained and urn: references, and other servers', () => {
+    const resources = [{
+      resourceType: 'MedicationRequest',
+      id: 'mr1',
+      subject: { reference: 'Patient/someone' },
+      medicationReference: { reference: '#med' },
+      requester: { reference: 'urn:uuid:4a1c' },
+      performer: { reference: 'https://elsewhere.example.org/fhir/Practitioner/p1' },
+      contained: [{ resourceType: 'Medication', id: 'med' }]
+    }] as any;
+    expect(missingReferenceTargets(resources, BASE).size).toBe(0);
+  });
+});
+
 describe('getReferences', () => {
   it('collects nested "reference" fields, skipping subject/patient entirely', () => {
     const resource = {
@@ -488,6 +529,36 @@ describe('getDemographicsFromPatient', () => {
   it('omits fields that are absent on a minimal patient', () => {
     const demographics = getDemographicsFromPatient({ resourceType: 'Patient' } as any);
     expect(demographics).toEqual({});
+  });
+});
+
+describe('getFirstName', () => {
+  const profile = { given_name: 'Daniel', preferred_username: 'dlorigan' };
+
+  it('prefers the first name from About Me', () => {
+    expect(getFirstName({ first: 'Dan' }, profile)).toBe('Dan');
+  });
+
+  it('falls back to the given name from the account login', () => {
+    expect(getFirstName({}, profile)).toBe('Daniel');
+    expect(getFirstName(undefined, profile)).toBe('Daniel');
+  });
+
+  it('falls back to the username', () => {
+    expect(getFirstName({}, { preferred_username: 'dlorigan' })).toBe('dlorigan');
+  });
+
+  it('skips names that are blank', () => {
+    expect(getFirstName({ first: '  ' }, { given_name: '', preferred_username: 'dlorigan' })).toBe('dlorigan');
+  });
+
+  it('trims the name it returns', () => {
+    expect(getFirstName({ first: ' Dan ' }, profile)).toBe('Dan');
+  });
+
+  it('returns an empty string when no name is known', () => {
+    expect(getFirstName(undefined, undefined)).toBe('');
+    expect(getFirstName(null, null)).toBe('');
   });
 });
 
@@ -735,5 +806,25 @@ describe('fetchEverything', () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, text: vi.fn().mockResolvedValue('server error') });
 
     await expect(fetchEverything('https://fhir.example.com/page1', {})).rejects.toThrow(/FHIR request failed/);
+  });
+
+  it('calls onPage with each page of resources as it arrives', async () => {
+    fetchMock
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          entry: [{ resource: { resourceType: 'Observation', id: 'obs-1' } }],
+          link: [{ relation: 'next', url: 'https://fhir.example.com/page2' }]
+        })
+      })
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({}) });
+    const onPage = vi.fn();
+
+    await fetchEverything('https://fhir.example.com/page1', {}, onPage);
+
+    expect(onPage.mock.calls).toEqual([
+      [[{ resourceType: 'Observation', id: 'obs-1' }]],
+      [[]] // a page with no entries still counts as a page
+    ]);
   });
 });

@@ -179,6 +179,23 @@ describe('FHIRDataService', () => {
       expect(get(service.userResources).labs.upload['src-1'].collection).toBe(collection);
       expect(get(status)).toEqual({ state: StateManager.State.IDLE });
     });
+
+    it('sets a starting state before the dataset appears', () => {
+      const service = new FHIRDataService(fakeAuth());
+      const seen: string[] = [];
+      const unsubscribe = service.userResources.subscribe((map: any) => {
+        const dataset = map.labs?.upload?.['src-1'];
+        if (dataset) seen.push(get(dataset.status).state);
+      });
+
+      service.addDatasetToUserResources(
+        new ResourceCollection(datasetPatient('ds-1', 'labs', 'upload', 'src-1')),
+        StateManager.State.LOADING
+      );
+      unsubscribe();
+
+      expect(seen).toEqual([StateManager.State.LOADING]);
+    });
   });
 
   describe('getAllResourceCollections / removeDatasetFromUserResources', () => {
@@ -441,6 +458,241 @@ describe('FHIRDataService', () => {
       const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
 
       expect(collection.getFHIRResources()).toEqual([]);
+    });
+
+    it('follows next links to collect every page of $everything', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      // A collection keeps one copy of resources that differ only by id, so these differ in content
+      const obs1 = { resourceType: 'Observation', id: 'obs-1', code: { text: 'obs-1' } };
+      const obs2 = { resourceType: 'Observation', id: 'obs-2', code: { text: 'obs-2' } };
+      const nextUrl = `${BASE}?_getpages=abc&_getpagesoffset=1000&_count=1000`;
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs1 }], link: [{ relation: 'next', url: nextUrl }] }))
+        .mockResolvedValueOnce(jsonResponse({ entry: [{ resource: obs2 }] }));
+
+      const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1][0]).toBe(nextUrl);
+      expect(fetchMock.mock.calls[1][1]).toEqual(
+        expect.objectContaining({ headers: { Authorization: 'Bearer access-token-1' } })
+      );
+      expect(collection.getFHIRResources()).toEqual([obs1, obs2]);
+    });
+
+    it('rejects when a page request fails', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ resourceType: 'OperationOutcome' }, { ok: false, status: 500 }));
+
+      await expect(service.fetchDatasetFromPatientReference('Patient/ds-1')).rejects.toThrow(/FHIR request failed/);
+    });
+
+    describe('fetching references $everything left out', () => {
+      const EVERYTHING = `${BASE}/Patient/ds-1/$everything?_count=1000`;
+      // A collection keeps one copy of resources that differ only by id and references, so each
+      // request's reference carries a display too
+      const request = (id: string, medication: string, extra: Record<string, unknown> = {}) => ({
+        resourceType: 'MedicationRequest', id, status: 'active', intent: 'order',
+        subject: { reference: 'Patient/ds-1' },
+        medicationReference: { reference: `Medication/${medication}`, display: `${id} ${medication}` },
+        ...extra
+      });
+      const medication = (id: string, extra: Record<string, unknown> = {}) =>
+        ({ resourceType: 'Medication', id, code: { text: id }, ...extra });
+
+      // Answers each URL from responses; any other request fails the test
+      function serve(responses: Record<string, unknown>) {
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url in responses) return responses[url];
+          throw new Error(`unexpected request: ${url}`);
+        });
+      }
+      const ids = (collection: ResourceCollection) => collection.getFHIRResources().map((r: any) => r.id).sort();
+
+      it('searches for missing referenced resources by type and _id', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [
+            { resource: request('mr1', 'm1', { requester: { reference: 'Practitioner/p1' } }) },
+            { resource: request('mr2', 'm2') },
+            { resource: request('mr3', 'm3') },
+            { resource: medication('m3') }
+          ] }),
+          [`${BASE}/Medication?_id=m1,m2&_count=2`]: jsonResponse({ entry: [{ resource: medication('m1') }, { resource: medication('m2') }] }),
+          [`${BASE}/Practitioner?_id=p1&_count=1`]: jsonResponse({ entry: [{ resource: { resourceType: 'Practitioner', id: 'p1', name: [{ family: 'Who' }] } }] })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        // m3 came with $everything, and the Patient reference is never followed
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(ids(collection)).toEqual(['m1', 'm2', 'm3', 'mr1', 'mr2', 'mr3', 'p1']);
+      });
+
+      it('makes no extra requests when nothing is missing', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({ [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }, { resource: medication('m1') }] }) });
+
+        await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('fetches what the fetched resources reference, asking for each id only once', async () => {
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }, { resource: request('mr2', 'gone') }] }),
+          // The server no longer has "gone", so it isn't returned, and isn't asked for again
+          [`${BASE}/Medication?_id=m1,gone&_count=2`]: jsonResponse({ entry: [
+            { resource: medication('m1', { manufacturer: { reference: 'Organization/o1' } }) },
+            { resource: { resourceType: 'OperationOutcome', id: 'note' } }
+          ] }),
+          [`${BASE}/Organization?_id=o1&_count=1`]: jsonResponse({ entry: [{ resource: { resourceType: 'Organization', id: 'o1', name: 'Maker' } }] })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(ids(collection)).toEqual(['m1', 'mr1', 'mr2', 'o1']);
+      });
+
+      it('keeps the dataset when a search for left-out resources fails', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const service = new FHIRDataService(fakeAuth());
+        service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+        serve({
+          [EVERYTHING]: jsonResponse({ entry: [{ resource: request('mr1', 'm1') }] }),
+          [`${BASE}/Medication?_id=m1&_count=1`]: jsonResponse({ resourceType: 'OperationOutcome' }, { ok: false, status: 403 })
+        });
+
+        const collection = await service.fetchDatasetFromPatientReference('Patient/ds-1');
+
+        expect(ids(collection)).toEqual(['mr1']);
+        expect(console.warn).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('syncing a dataset (through loadUserData)', () => {
+    const EVERYTHING = `${BASE}/Patient/ds-1/$everything?_count=1000`;
+    const PAGE_2 = `${BASE}/page2`;
+    const observation = (id: string) => ({ resourceType: 'Observation', id, status: 'final', code: { text: id } });
+
+    // Polls until check passes, so the test can step through a sync that runs in the background
+    async function until(check: () => boolean) {
+      for (let i = 0; i < 100 && !check(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(check()).toBe(true);
+    }
+
+    // A service with dataset ds-1 already in place (as the first pass of loading leaves it), whose
+    // $everything has two pages; the second waits until the test answers it
+    function setUp(existing: any[] = []) {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      const seed = datasetPatient('ds-1', 'labs', 'upload', 'src-1');
+      service.addDatasetToUserResources(new ResourceCollection([seed, ...existing]));
+      let answerPage2!: (response: unknown) => void;
+      const page2 = new Promise((resolve) => { answerPage2 = resolve; });
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === EVERYTHING) {
+          return jsonResponse({
+            entry: [{ resource: seed }, { resource: taggedPatient({ id: 'master-1' }) }, { resource: observation('obs-1') }],
+            link: [{ relation: 'next', url: PAGE_2 }]
+          });
+        }
+        if (url === PAGE_2) return page2;
+        throw new Error(`unexpected request: ${url}`);
+      });
+      const dataset = () => get(service.userResources).labs.upload['src-1'];
+      const ids = () => dataset().collection.getFHIRResources().map((r: any) => r.id).sort();
+      const state = () => get(dataset().status).state;
+      return { service, answerPage2, ids, state };
+    }
+
+    it('shows each page of a first load as it arrives', async () => {
+      const { service, answerPage2, ids, state } = setUp();
+      // What a page reading collections through userResources would see last
+      let lastSeen: string[] = [];
+      service.userResources.subscribe((map: any) => {
+        const collection = map.labs?.upload?.['src-1']?.collection;
+        if (collection) lastSeen = collection.getFHIRResources().map((r: any) => r.id).sort();
+      });
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      expect(ids()).toEqual(['ds-1', 'obs-1']); // the master patient is left out
+      expect(state()).toBe(StateManager.State.LOADING);
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1', 'obs-2']);
+      expect(lastSeen).toEqual(['ds-1', 'obs-1', 'obs-2']);
+    });
+
+    it('moves the sync progress along with each page', async () => {
+      const { service, answerPage2, ids, state } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      expect(get(service.syncProgress)).toEqual({ total: 1, done: 0, inProgress: 0.25 });
+      // The dataset's own status carries the same estimate
+      const datasetStatus = () => get(get(service.userResources).labs.upload['src-1'].status) as any;
+      expect(datasetStatus()).toMatchObject({ state: StateManager.State.LOADING, progress: 0.25 });
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+      await until(() => get(service.syncProgress).done === 1);
+
+      expect(get(service.syncProgress)).toEqual({ total: 1, done: 1, inProgress: 0 });
+      expect(get(service.syncing)).toBe(false);
+    });
+
+    it('treats a dataset that is partly shown as still loading', async () => {
+      const { service, ids } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+
+      await expect(service.deleteDatasetFromServer('labs', 'upload', 'src-1')).rejects.toThrow(/currently loading/);
+    });
+
+    it('keeps showing an already loaded dataset until a reload has every page', async () => {
+      const { service, answerPage2, ids, state } = setUp([observation('old')]);
+
+      await service.loadUserData();
+      await until(() => fetchMock.mock.calls.some(([url]: unknown[]) => url === PAGE_2));
+
+      expect(ids()).toEqual(['ds-1', 'old']);
+      expect(state()).toBe(StateManager.State.LOADING);
+      // Progress still moves while the pages are held back from the screen
+      expect(get(service.syncProgress).inProgress).toBe(0.25);
+
+      answerPage2(jsonResponse({ entry: [{ resource: observation('obs-2') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1', 'obs-2']);
+    });
+
+    it('keeps the pages already shown when a later page fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { service, answerPage2, ids, state } = setUp();
+
+      await service.loadUserData();
+      await until(() => ids().includes('obs-1'));
+      answerPage2(jsonResponse({}, { ok: false, status: 500 }));
+      await until(() => state() === StateManager.State.ERROR);
+
+      expect(ids()).toEqual(['ds-1', 'obs-1']);
     });
   });
 

@@ -14,18 +14,21 @@
     Row,
   } from '@sveltestrap/sveltestrap';
   import { getContext } from 'svelte';
-  import { get, type Writable } from 'svelte/store';
+  import { get, readable, type Readable, type Writable } from 'svelte/store';
   import { METHOD_NAMES } from '$lib/config/config';
   import { ResourceCollection } from '$lib/utils/ResourceCollection';
   import { StateManager } from '$lib/utils/StateManager';
   import type { Patient } from 'fhir/r4';
 
-  import { getFriendlySourceNameBySource } from '$lib/utils/resourceCollectionUtils';
+  import { getDatasetKey, getFriendlySourceNameBySource } from '$lib/utils/resourceCollectionUtils';
 
   export let dataset: { status: StateManager, collection: ResourceCollection };
   export let masterPatient: Writable<Patient>;
 
   let colorMap = getContext<Writable<Map<string, string>>>('colorMap');
+  // The name each dataset's source is shown under, by dataset key; it sets the colour
+  const sourceLabels = getContext<Readable<Map<string, string>> | undefined>('sourceLabels')
+    ?? readable(new Map<string, string>());
 
   let collection: ResourceCollection;
   let category: string;
@@ -42,14 +45,15 @@
       patient = get(collection.patient) as Patient;
     }
   }
+  $: sourceLabel = $sourceLabels.get(getDatasetKey({ category, method, source, sourceName })) ?? getFriendlySourceNameBySource(sourceName);
 </script>
 
-<Card class="{category}-dataset h-100 w-100" style="border-left: .4rem solid {$colorMap.get(getFriendlySourceNameBySource(sourceName)) ?? ""}">
+<Card class="{category}-dataset h-100 w-100" style="border-left: .4rem solid {$colorMap.get(sourceLabel)}">
   <CardHeader>
     <Row class="align-items-center">
       <Col>
         <CardText style="max-width: 100%;">
-          <Icon name="calendar-check"/> {new Date(patient.meta.lastUpdated).toLocaleString(undefined, {
+          <Icon name="calendar-check" class="me-1"/> {new Date(patient.meta.lastUpdated).toLocaleString(undefined, {
             dateStyle: "medium",
           })}
         </CardText>

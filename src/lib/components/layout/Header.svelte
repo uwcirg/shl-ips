@@ -20,7 +20,7 @@
   import { fly } from 'svelte/transition';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
-  import { get, type Writable } from 'svelte/store';
+  import { type Writable } from 'svelte/store';
   import TabNav from '$lib/components/layout/TabNav.svelte';
   import LanguageMenu from '$lib/components/layout/LanguageMenu.svelte';
   import { INSTANCE_CONFIG } from '$lib/config/instance_config';
@@ -28,13 +28,16 @@
   import type { IAuthService } from '$lib/utils/types';
   import FHIRDataService from '$lib/utils/FHIRDataService';
   import { imagePreload } from '$lib/utils/preloadImages';
+  import { getFirstName } from '$lib/utils/util';
 
   let authService: IAuthService = getContext('authService');
   let authenticated = authService.authenticated;
   let user = authService.user;
 
   let fhirDataService: FHIRDataService = getContext('fhirDataService');
-  
+  let demographics = fhirDataService.demographics;
+  $: firstName = getFirstName($demographics, $user?.profile);
+
   let isOpen: Writable<boolean> = getContext('isOpen');
 
   let mode: Writable<string> = getContext('mode');
@@ -48,6 +51,10 @@
       } else if ($page.url.pathname == "/") {
         activeItem = "home";
       }
+    }
+    // The dashboard is the signed-in home page, which the house tab links to
+    if ($page.url.pathname.startsWith("/dashboard")) {
+      activeItem = "home";
     }
   }
 
@@ -215,7 +222,7 @@
             </DropdownToggle>
             <DropdownMenu end style="max-height: 350px; overflow:auto">
               <DropdownItem header>
-                Welcome, {get(fhirDataService.demographics)?.firstName ?? $user.profile.given_name ?? $user.profile.preferred_username} ({$user.profile.email})
+                Welcome{firstName ? `, ${firstName}` : ''} ({$user.profile.email})
                 {#if $user.profile.idp === 'google'}
                   <br><Icon name="google" alt="Google logo" aria-label="Signed in using Google"/> Signed in using Google
                 {/if}

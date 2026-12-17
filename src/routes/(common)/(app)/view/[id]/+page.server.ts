@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from '$types';
 import type { SHLAdminParams } from '$lib/utils/types';
 import { API_BASE } from '$lib/server/config';
-import { getUserShls } from '$lib/utils/shlServerUtils';
+import { SHLFetchError, fetchUserShls } from '$lib/utils/shlServerUtils';
 
 
 export const load: PageServerLoad = async ({ params, locals, parent }) => {
@@ -12,10 +12,16 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     return { shl: null };
   }
 
-  const shls = await getUserShls(API_BASE, locals.token);
-  if (!Array.isArray(shls)) {
-    console.error("SHLs aren't array");
-    return { shl: null };
+  let shls: SHLAdminParams[];
+  try {
+    shls = await fetchUserShls(API_BASE, locals.token);
+  } catch (e) {
+    if (e instanceof SHLFetchError) {
+      console.error("Couldn't load the user's summaries:", e.message, e.cause ?? '');
+      // Not a 404: the summary may well exist, it just couldn't be checked
+      throw error(503, "We couldn't load your summaries. Please try again.");
+    }
+    throw e;
   }
   const shl = shls.find((shl: SHLAdminParams) => shl.id === params.id);
   if (!shl) {

@@ -37,7 +37,7 @@ export const GET = createAutocoderHandler({
 |---|---|---|
 | `apiKey` | (required) | Autocoder subscription key, sent as `Ocp-Apim-Subscription-Key`. A string, or a function to read it per request. |
 | `apiUrl` | `https://apistg.cdc.gov/nioautocoder/1.1.0/code` | Autocoder endpoint (the staging instance) |
-| `maxResults` | `6` | Suggestions to request (`n`) |
+| `maxResults` | `5` | Suggestions to request (`n`) |
 | `authorize` | none | `(event) => boolean \| Promise<boolean>`. A false result rejects the request with 403. Leave it unset if a hook already protects the route. |
 
 The handler accepts `GET ?o=<occupation text>` and/or `?i=<industry text>`, and responds with:

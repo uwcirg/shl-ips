@@ -29,17 +29,30 @@ export interface SHLAdminParams {
   active?: boolean;
 }
 
-export interface AccessLogEntry {
-  recipient: string;
-  accessTime: string;
-  ipAddress?: string;
-}
+// Which sources the SHL server's combined activity feed draws from: access log entries, lifecycle
+// events, or both (when unset)
+export const ACTIVITY_KINDS = ['access', 'event'] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
-export interface EventLogEntry {
-  eventType: string;
-  time: string;
-  detail: string | undefined;
-}
+// One entry in the user's combined activity feed (GET /activity), merging access log entries and
+// lifecycle events across their SHLs, newest first
+export type ActivityEntry =
+  | {
+      kind: 'access';
+      shlId: string;
+      time: string;
+      recipient: string;
+      ipAddress?: string;
+      isOwner: boolean;
+    }
+  | {
+      kind: 'event';
+      shlId: string;
+      time: string;
+      // e.g. 'created', 'updated_label', 'expired', 'deactivated' (see HealthLink's describeHistory)
+      eventType: string;
+      detail?: string;
+    };
 
 export interface SHLFile {
   contentType: string;
@@ -221,7 +234,8 @@ export interface IResourceCollection {
 import { State } from '$lib/utils/StateManager';
 export type Status =
   | { state: typeof State.IDLE; }
-  | { state: typeof State.LOADING; message?: string }
+  // progress: how far along loading is, from 0 to 1, when that can be estimated
+  | { state: typeof State.LOADING; message?: string; progress?: number }
   | { state: typeof State.ERROR; message?: string; error?: Error }
   | { state: typeof State.SYNCED; timestamp: Date };
 

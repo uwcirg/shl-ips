@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { Observation } from 'fhir/r4';
 import OdhForm from '$lib/components/OdhForm.svelte';
 import JobDescriptionCoder from '$lib/components/coders/JobDescriptionCoder.svelte';
@@ -37,6 +37,17 @@ async function describeJob(text: string) {
 	await fireEvent.click(screen.getByRole('button', { name: 'Find codes' }));
 }
 
+/** A suggestion button in the occupation or industry list */
+async function suggestion(mode: 'Occupation' | 'Industry', title: string) {
+	const list = await screen.findByRole('group', { name: `${mode} suggestions` });
+	return within(list).getByRole('button', { name: title });
+}
+
+/** The "Selected occupation/industry" panel's value */
+function selected(mode: 'Occupation' | 'Industry') {
+	return screen.getByTestId(new RegExp(`-${mode}-selected$`));
+}
+
 async function saveJob(onsave: ReturnType<typeof vi.fn>) {
 	await fireEvent.click(screen.getByRole('button', { name: 'Save work info' }));
 	const saved = onsave.mock.calls.at(-1)![0] as Observation[];
@@ -64,8 +75,10 @@ describe('JobDescriptionCoder', () => {
 			'/coder?o=night%20nurse%20at%20a%20hospital&i=night%20nurse%20at%20a%20hospital&c=0'
 		);
 		// The top suggestions are picked to start with
-		expect(await screen.findByLabelText('Registered Nurses')).toBeChecked();
-		expect(screen.getByLabelText('Hospitals')).toBeChecked();
+		expect(await suggestion('Occupation', 'Registered Nurses')).toHaveAttribute('aria-pressed', 'true');
+		expect(await suggestion('Industry', 'Hospitals')).toHaveAttribute('aria-pressed', 'true');
+		expect(selected('Occupation')).toHaveTextContent('Registered Nurses');
+		expect(selected('Industry')).toHaveTextContent('Hospitals');
 		expect(await saveJob(onsave)).toMatchObject({
 			occupation: { code: '29-1141' },
 			industry: { code: '622000' }
@@ -78,12 +91,35 @@ describe('JobDescriptionCoder', () => {
 		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder, endpoint: '/coder' } });
 
 		await describeJob('nurse');
-		await fireEvent.click(await screen.findByLabelText('Licensed Practical Nurses'));
-		await fireEvent.click(screen.getByLabelText('Not Coded – Industry'));
+		await fireEvent.click(await suggestion('Occupation', 'Licensed Practical Nurses'));
+		await fireEvent.click(await suggestion('Industry', 'Not Coded – Industry'));
 
+		expect(selected('Occupation')).toHaveTextContent('Licensed Practical Nurses');
+		expect(await suggestion('Occupation', 'Registered Nurses')).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
 		expect(await saveJob(onsave)).toMatchObject({
 			occupation: { code: '29-2061' },
 			industry: { code: '000000' }
+		});
+	});
+
+	it('clears a selection to not coded', async () => {
+		mockFetch();
+		const onsave = vi.fn();
+		render(OdhForm, { props: { onsave, jobCoder: JobDescriptionCoder, endpoint: '/coder' } });
+
+		await describeJob('nurse');
+		await fireEvent.click(
+			await screen.findByRole('button', { name: 'Clear selected occupation' })
+		);
+
+		expect(selected('Occupation')).toHaveTextContent('Not Coded');
+		expect(screen.queryByRole('button', { name: 'Clear selected occupation' })).toBeNull();
+		expect(await saveJob(onsave)).toMatchObject({
+			occupation: { code: '00-0000' },
+			industry: { code: '622000' }
 		});
 	});
 

@@ -20,7 +20,7 @@ import { getResourceDateSpan, getSearchText, type DateSpan } from '$lib/utils/re
 import { normalizeDateString } from '$lib/utils/util';
 
 export interface FilterCriteria {
-  sources: Set<string>;   // friendly source names
+  sources: Set<string>;   // the names sources are shown under (see getSourceLabels)
   sections: Set<string>;  // category names
   dateFrom: string;       // YYYY-MM-DD, or '' for no lower bound
   dateTo: string;         // YYYY-MM-DD, or '' for no upper bound
@@ -35,6 +35,14 @@ export const emptyCriteria = (): FilterCriteria => ({
   text: ''
 });
 
+// The /data/manage parameter that opens it showing only one dataset's data
+export const DATASET_FILTER_PARAM = 'dataset';
+
+// A link to /data/manage showing only the data of the dataset with the given key (see getDatasetKey)
+export function datasetFilterHref(datasetKey: string): string {
+  return `/data/manage?${DATASET_FILTER_PARAM}=${encodeURIComponent(datasetKey)}`;
+}
+
 // Filters other than text, i.e. those that live in a collapsible panel
 export const panelFilterCount = (c: FilterCriteria) =>
   (c.sources.size > 0 ? 1 : 0) + (c.sections.size > 0 ? 1 : 0) + (c.dateFrom || c.dateTo ? 1 : 0);
@@ -44,8 +52,9 @@ export const isCriteriaActive = (c: FilterCriteria) => panelFilterCount(c) > 0 |
 // How long typing must pause before a search is applied
 export const SEARCH_DEBOUNCE_MS = 250;
 
-export function createFilterStore() {
-  const store = writable<FilterCriteria>(emptyCriteria());
+// `initial` sets filters to start with, such as a source picked on another page
+export function createFilterStore(initial: Partial<FilterCriteria> = {}) {
+  const store = writable<FilterCriteria>({ ...emptyCriteria(), ...initial });
   const toggle = (key: 'sources' | 'sections', value: string) =>
     store.update(c => {
       const next = new Set(c[key]);
@@ -69,6 +78,8 @@ export function createFilterStore() {
     subscribe: store.subscribe,
     isActive: derived(store, isCriteriaActive),
     toggleSource: (name: string) => toggle('sources', name),
+    // Shows only the given sources
+    setSources: (names: string[]) => store.update(c => ({ ...c, sources: new Set(names) })),
     toggleSection: (category: string) => toggle('sections', category),
     clearSources: () => store.update(c => ({ ...c, sources: new Set() })),
     clearSections: () => store.update(c => ({ ...c, sections: new Set() })),

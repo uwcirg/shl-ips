@@ -2,7 +2,7 @@
 <script lang="ts">
   import { download } from '$lib/utils/util.js';
   import { createEventDispatcher, getContext } from 'svelte';
-  import { derived, type Readable, type Writable } from 'svelte/store';
+  import { derived, writable, type Readable, type Writable } from 'svelte/store';
   import {
     Accordion,
     AccordionItem,
@@ -17,14 +17,21 @@
   import { PLACEHOLDER_SYSTEM } from '$lib/config/config';
   import { ResourceHelper } from '$lib/utils/ResourceHelper.js';
   import type { ResourceCollection } from '$lib/utils/ResourceCollection.js';
-  import { createCategorizedStore, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
+  import { categoryTitle, createCategorizedStore, defaultResourceConfig, type ResourceInput, type CategorizedResource } from '$lib/stores/categorizedResources';
   import { unitKey, type DisplayUnit } from '$lib/stores/displayUnits';
   import UnitDisplay from '$lib/components/app/UnitDisplay.svelte';
+  import { batchedWhile } from '$lib/stores/batchedWhile';
 
   export let resourceCollection: ResourceCollection;
   export let scroll: boolean = true;
   export let submitting: boolean = false;
   export let sections: boolean | undefined = undefined;
+  // Whether the collection is still loading in. While it is, changes are applied at most once per
+  // BATCH_MS, so the list doesn't regroup and redraw with every page.
+  export let loading = false;
+  const BATCH_MS = 750;
+  const loadingStore = writable(loading);
+  $: loadingStore.set(loading);
 
   let mode: Writable<string> = getContext('mode');
   
@@ -52,14 +59,22 @@
     }
   );
   
-  const { store: categorizedResourceStore, sortUnits, unitsStore } = createCategorizedStore(categorizerInput);
+  const { store: categorizedResourceStore, sortUnits, unitsStore } = createCategorizedStore(
+    batchedWhile(categorizerInput, loadingStore, BATCH_MS)
+  );
 
   let patientStore: Record<string, CategorizedResource>;
   let patientBadgeColor: string = 'danger';
   let patientCount: number = 0;
-  $: patientStore = $categorizedResourceStore?.['Patient'];
+  // The category Patient resources land in, as the default categorizer assigns it
+  const PATIENT_CATEGORY = defaultResourceConfig['Patient']?.category ?? 'Patient';
+  $: patientStore = $categorizedResourceStore?.[PATIENT_CATEGORY];
   $: patientCount = patientStore ? Object.keys(patientStore).length : 0;
   $: patientBadgeColor = patientCount > 1 ? 'danger' : 'secondary';
+
+  // Categories the user has opened or closed, so updates (such as pages loading in) don't undo it.
+  // Untouched categories start open when they have 3 units or fewer.
+  let userOpen: Record<string, boolean> = {};
 
   const unitItems = (unit: DisplayUnit) => unit.kind === 'single' ? [unit.item] : unit.members;
   // Unique resources shown in a category; a resource can appear in several groups
@@ -128,21 +143,19 @@
       {#if $unitsStore[category].length > 0}
         {@const items = categoryItems($unitsStore[category])}
         {@const includedCount = items.filter((item) => item.rh.include).length}
-        <AccordionItem class="resource-content {scroll ? 'scroll' : ''} resource-list-accordion" active={$unitsStore[category].length <= 3}>
+        <AccordionItem
+          class="resource-content {scroll ? 'scroll' : ''} resource-list-accordion"
+          active={userOpen[category]}
+          on:toggle={(event) => { userOpen[category] = event.detail; }}
+        >
           <span slot="header">
-            {category}
-            {#if category === 'Patients'}
-              <Badge class="mx-1" color={patientBadgeColor}>
-                {patientCount}
-              </Badge>
-            {:else}
-              <Badge
-                class="mx-1"
-                color={includedCount === items.length ? 'primary' : includedCount > 0 ? 'info' : 'secondary'}
-              >
-                {includedCount}
-              </Badge>
-            {/if}
+            {categoryTitle(category)}
+            <Badge
+              class="mx-1"
+              color={includedCount === items.length ? 'primary' : includedCount > 0 ? 'info' : 'secondary'}
+            >
+              {includedCount}
+            </Badge>
           </span>
           {#each $unitsStore[category] as unit, index (unitKey(unit))}
             <Row class={index > 0 ? "border-top pt-2 mt-2" : ""} style="overflow: hidden">
