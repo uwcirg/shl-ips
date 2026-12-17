@@ -23,13 +23,13 @@
     ModalHeader,
     ModalFooter,
     Row,
-    Spinner,
-    Table
+    Spinner
   } from '@sveltestrap/sveltestrap';
   import { goto } from '$app/navigation';
   import type { Writable } from 'svelte/store';
   import type { SHLClient } from '$lib/utils/managementClient';
-  import type { SHLAdminParams, AccessLogEntry, EventLogEntry } from '$lib/utils/types';
+  import type { SHLAdminParams, ActivityEntry } from '$lib/utils/types';
+  import ActivityTable, { type ActivityRow } from '$lib/components/app/ActivityTable.svelte';
   import { INSTANCE_CONFIG } from '$lib/config/instance_config';
   import { generate } from "text-to-image";
   import type { ToastStore } from '$lib/stores/toast';
@@ -71,7 +71,6 @@
   let showActive: boolean;
   let linkNotFound: boolean = false;
 
-  type ActivityEntry = { timestamp: string; description: string; kind: 'access' | 'change' };
 
   function describeHistory(action: string = '', details: string = ''): string {
     const withDetails = (text: string, suffix = '') => (details ? `${text}: ${details}` : `${text}${suffix}`);
@@ -93,27 +92,33 @@
     }
   }
   const ACTIVITY_LIMIT = 10;
-  let activity: ActivityEntry[] = [];
+  let activity: ActivityRow[] = [];
   let activityError = false;
   let activityLoading = true;
 
   async function loadActivity() {
     activityLoading = true;
     try {
-      const accessLog: AccessLogEntry[] = await shlClient.getAccessLog(shl.id, 'other', ACTIVITY_LIMIT);
-      const history: EventLogEntry[] = await shlClient.getHistory(shl.id, ACTIVITY_LIMIT);
-      activity = [
-        ...accessLog.map((e) => ({
-          timestamp: e.accessTime,
-          kind: 'access' as const,
-          description: e.recipient ? `Accessed by ${e.recipient}` : 'Accessed'
-        })),
-        ...history.map((e) => ({
-          timestamp: e.time,
-          kind: 'change' as const,
-          description: describeHistory(e.eventType, e.detail)
-        }))
-      ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      // Views by others and changes to the link, newest first. The owner's own views are left out.
+      const entries: ActivityEntry[] = await shlClient.getActivity({ shlId: shl.id, limit: ACTIVITY_LIMIT });
+      activity = entries.map((e, i): ActivityRow => {
+        const when = new Date(e.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        return e.kind === 'access'
+          ? {
+              key: `${i}|${e.time}`,
+              kind: 'access',
+              icon: 'eye',
+              description: e.recipient ? `Viewed by ${e.recipient}` : 'Viewed',
+              when
+            }
+          : {
+              key: `${i}|${e.time}`,
+              kind: 'change',
+              icon: 'pencil',
+              description: describeHistory(e.eventType, e.detail),
+              when
+            };
+      });
       activityError = false;
     } catch (e) {
       console.error(e);
@@ -536,25 +541,7 @@
     {:else if activity.length === 0}
       <p><em>No activity found</em></p>
     {:else}
-      <Card class="activity-card shadow-sm">
-        <Table responsive hover borderless class="activity-table mb-0">
-          <tbody>
-            {#each activity as entry}
-              <tr>
-                <td class="activity-icon">
-                  <span class="activity-badge {entry.kind}">
-                    <Icon name={entry.kind === 'access' ? 'eye' : 'pencil'} />
-                  </span>
-                </td>
-                <td class="activity-description">{entry.description}</td>
-                <td class="activity-date text-muted">
-                  {new Date(entry.timestamp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </Table>
-      </Card>
+      <ActivityTable rows={activity} />
     {/if}
   </Col>
 </Row>
@@ -581,44 +568,6 @@
   .qr-sk-header { top: 2.4%; height: 8.1%; }
   .qr-sk-footer { top: 88.7%; height: 8.9%; width: 50%; left: 25%; }
   .qr-sk-body { top: 12.9%; height: 73.4%; }
-  :global(.activity-card) {
-    border: 0;
-    border-radius: 0.75rem;
-    overflow: hidden;
-  }
-  :global(.activity-table td) {
-    vertical-align: middle;
-    padding: 0.75rem 1rem;
-  }
-  :global(.activity-table tr + tr td) {
-    border-top: 1px solid rgba(0, 0, 0, 0.06);
-  }
-  :global(.activity-icon) {
-    width: 1%;
-    padding-right: 0 !important;
-  }
-  :global(.activity-badge) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-    font-size: 0.9rem;
-  }
-  :global(.activity-badge.access) {
-    background: rgba(13, 110, 253, 0.12);
-    color: #0d6efd;
-  }
-  :global(.activity-badge.change) {
-    background: rgba(25, 135, 84, 0.12);
-    color: #198754;
-  }
-  :global(.activity-date) {
-    white-space: nowrap;
-    text-align: right;
-    font-size: 0.85rem;
-  }
   :global(.shlbutton) {
     width: 300px !important;
   }

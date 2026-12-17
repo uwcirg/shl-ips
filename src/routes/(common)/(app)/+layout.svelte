@@ -68,7 +68,6 @@
 
   async function checkUser() {
     await authService.isAuthenticated();
-    user = authService.user;
     if ($user) {
       if (data.unauthenticated) {
         // User is valid but cookie was missing/invalid — sync current token.
@@ -108,8 +107,8 @@
     await checkUser();
     userChecked = true;
     if (!data.unauthenticated) {
+      // The user's summaries are loaded by the reactive block above, whenever the user is set
       await fhirDataService.loadUserData();
-      await userShls.load();
     }
   });
 
