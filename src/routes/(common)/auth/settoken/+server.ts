@@ -15,7 +15,10 @@ export const POST = async ({ request, cookies }) => {
     }
   });
 
-  if (!response.ok) throw error(401, 'Token validation failed');
+  if (!response.ok) {
+    console.log('settoken: authcheck rejected token', response.status, await response.text());
+    throw error(401, 'Token validation failed');
+  }
 
   // Token is valid — set the cookie server-side
   cookies.set('auth_token', token, {

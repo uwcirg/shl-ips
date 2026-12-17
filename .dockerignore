@@ -12,3 +12,7 @@ README.md
 **/.svelte-kit
 packages/*/dist
 apps/*/build
+# The apps' secrets
+apps/*/.env
+apps/*/.env.*
+!apps/*/.env.example

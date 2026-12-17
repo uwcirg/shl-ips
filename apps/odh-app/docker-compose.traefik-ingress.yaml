@@ -1,0 +1,20 @@
+# docker-compose ingress overrides for traefik
+---
+services:
+  odh-app:
+    labels:
+      - traefik.enable=true
+      # Traefik will route requests with Host matching the SERVER_NAME environment variable (see .env)
+      - traefik.http.routers.odh-app-${COMPOSE_PROJECT_NAME}.rule=Host(`${SERVER_NAME}`)
+
+      - traefik.http.routers.odh-app-${COMPOSE_PROJECT_NAME}.entrypoints=websecure
+      - traefik.http.routers.odh-app-${COMPOSE_PROJECT_NAME}.tls=true
+      - traefik.http.routers.odh-app-${COMPOSE_PROJECT_NAME}.tls.certresolver=letsencrypt
+      - traefik.http.services.odh-app-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=3000
+    networks:
+      - ingress
+networks:
+  # ingress network
+  ingress:
+    name: external_web
+    external: "true"

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Col, FormGroup, Input, Label, Row, Spinner } from '@sveltestrap/sveltestrap';
+  import { Button, Col, Input, ListGroup, ListGroupItem, Row, Spinner } from '@sveltestrap/sveltestrap';
   import type { CodingMode, IOResponse } from '../../types.js';
   import {
     getAutocoderClient,
@@ -35,10 +35,6 @@
   $: label =
     labels.description ??
     (tense === 'current' ? 'Describe your job and where you work:' : 'Describe the job and where you worked:');
-
-  function valueFor(mode: CodingMode) {
-    return mode === 'Occupation' ? occupation : industry;
-  }
 
   function choose(mode: CodingMode, value: IOResponse) {
     if (mode === 'Occupation') {
@@ -79,9 +75,10 @@
 </script>
 
 <Row class="mb-2 gy-2">
-  <Col xs="auto" class="odh-inline-group odh-grow">
-    <label class="odh-label" for={`${idPrefix}-description`}>{label}</label>
-    <div class="odh-control">
+  <!-- Full width, with the label above: the description and the suggestion lists need the room -->
+  <Col xs="12">
+    <label class="form-label" for={`${idPrefix}-description`}>{label}</label>
+    <div>
       <Input
         id={`${idPrefix}-description`}
         type="textarea"
@@ -101,29 +98,66 @@
       {#if fetchError}
         <div class="small text-danger mt-1">{fetchError}</div>
       {/if}
-      {#if suggestions}
-        {#each MODES as mode}
-          <FormGroup class="mt-2 mb-0 small" tag="fieldset">
-            <legend class="fs-6 mb-1">{mode}</legend>
-            {#each suggestions[mode] as option, index}
-              <div class="form-check" class:mt-1={isNotCoded(option) && index > 0}>
-                <input
-                  class="form-check-input"
-                  type="radio"
-                  id={`${idPrefix}-${mode}-${index}`}
-                  name={`${idPrefix}-${mode}`}
-                  checked={valueFor(mode)?.Code === option.Code && valueFor(mode)?.Title === option.Title}
-                  on:change={() => choose(mode, option)}
-                />
-                <label class="form-check-label" for={`${idPrefix}-${mode}-${index}`}>{option.Title}</label>
-              </div>
-            {/each}
-          </FormGroup>
-        {/each}
-      {:else}
-        <Label class="small text-secondary mb-0 mt-1">
-          {`Using "${occupation?.Title ?? notCoded('Occupation').Title}" and "${industry?.Title ?? notCoded('Industry').Title}"`}
-        </Label>
+      {#if suggestions || occupation || industry}
+        <Row class="gy-2 mt-0">
+          {#each MODES as mode}
+            <!-- Names the props directly, so Svelte updates it when they change -->
+            {@const selected = mode === 'Occupation' ? occupation : industry}
+            <!-- Side by side from md up, stacked on small screens -->
+            <Col xs="12" md="6">
+              {#if selected}
+                <ListGroup class="border rounded" flush>
+                  <ListGroupItem color="primary">
+                    <h6 class="mb-0">Selected {mode.toLowerCase()}</h6>
+                  </ListGroupItem>
+                  <ListGroupItem>
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                      <!-- One line, with the full title on hover; min-width lets it shrink in the flex row -->
+                      <span
+                        class="text-truncate"
+                        style="min-width: 0"
+                        title={selected.Title}
+                        data-testid={`${idPrefix}-${mode}-selected`}>{selected.Title}</span
+                      >
+                      {#if !isNotCoded(selected)}
+                        <Button
+                          close
+                          aria-label={`Clear selected ${mode.toLowerCase()}`}
+                          on:click={() => choose(mode, notCoded(mode))}
+                        />
+                      {/if}
+                    </div>
+                  </ListGroupItem>
+                </ListGroup>
+              {/if}
+              {#if suggestions}
+                <!-- Bootstrap list group of buttons (sveltestrap's ListGroup is always a ul) -->
+                <div
+                  class="list-group border rounded mt-2"
+                  role="group"
+                  aria-labelledby={`${idPrefix}-${mode}-suggestions`}
+                >
+                  <div class="list-group-item list-group-item-secondary">
+                    <h6 class="mb-0" id={`${idPrefix}-${mode}-suggestions`}>{mode} suggestions</h6>
+                  </div>
+                  {#each suggestions[mode] as option}
+                    {@const active = selected?.Code === option.Code && selected?.Title === option.Title}
+                    <button
+                      type="button"
+                      class="list-group-item list-group-item-action border-start-0 border-end-0 text-truncate"
+                      class:active
+                      title={option.Title}
+                      aria-pressed={active}
+                      on:click={() => choose(mode, option)}
+                    >
+                      {option.Title}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </Col>
+          {/each}
+        </Row>
       {/if}
     </div>
   </Col>

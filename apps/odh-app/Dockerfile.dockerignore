@@ -1,0 +1,12 @@
+# Used instead of the root .dockerignore when building apps/odh-app/Dockerfile
+**/node_modules
+**/.svelte-kit
+**/.vite
+**/build
+**/dist
+# Secrets: the API key is passed in at runtime (env_file in docker-compose.yaml)
+**/.env
+**/.env.*
+!**/.env.example
+**/Dockerfile*
+**/docker-compose*
