@@ -39,7 +39,7 @@ describe('createAutocoderHandler: request mapping', () => {
 
 		expect(fetch).toHaveBeenCalledTimes(1);
 		const [endpoint, init] = fetch.mock.calls[0];
-		expect(endpoint).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=6&o=nurse`);
+		expect(endpoint).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=5&o=nurse`);
 		expect(init?.method).toBe('GET');
 		expect((init?.headers as Record<string, string>)['Ocp-Apim-Subscription-Key']).toBe(
 			'test-api-key'
@@ -49,13 +49,13 @@ describe('createAutocoderHandler: request mapping', () => {
 	it('codes an industry', async () => {
 		const fetch = upstream();
 		await get('?i=hospital', fetch);
-		expect(fetch.mock.calls[0][0]).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=6&i=hospital`);
+		expect(fetch.mock.calls[0][0]).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=5&i=hospital`);
 	});
 
 	it('passes both occupation and industry when given', async () => {
 		const fetch = upstream();
 		await get('?o=nurse&i=hospital', fetch);
-		expect(fetch.mock.calls[0][0]).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=6&o=nurse&i=hospital`);
+		expect(fetch.mock.calls[0][0]).toBe(`${DEFAULT_AUTOCODER_API_URL}?n=5&o=nurse&i=hospital`);
 	});
 
 	it('encodes the text so punctuation reaches the autocoder intact', async () => {
@@ -63,7 +63,7 @@ describe('createAutocoderHandler: request mapping', () => {
 		await get(`?o=${encodeURIComponent('R&D manager #2')}&i=${encodeURIComponent('A+B 100%')}`, fetch);
 		const endpoint = fetch.mock.calls[0][0];
 		expect(endpoint).toBe(
-			`${DEFAULT_AUTOCODER_API_URL}?n=6&o=R%26D%20manager%20%232&i=A%2BB%20100%25`
+			`${DEFAULT_AUTOCODER_API_URL}?n=5&o=R%26D%20manager%20%232&i=A%2BB%20100%25`
 		);
 		const params = new URL(endpoint).searchParams;
 		expect(params.get('o')).toBe('R&D manager #2');

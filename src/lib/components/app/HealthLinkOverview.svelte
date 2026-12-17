@@ -4,10 +4,12 @@
   import type { Writable } from 'svelte/store';
   import type { SHLAdminParams, SHLClient } from '$lib/utils/managementClient';
   import { VIEWER_BASE } from '$lib/config/config';
+  import type { UserShlsLoader } from '$lib/stores/userShlsLoader';
 
   let shlClient: SHLClient = getContext('shlClient');
 
   let shlStore: Writable<SHLAdminParams[]> = getContext('shlStore');
+  const userShlsLoader: UserShlsLoader = getContext('userShlsLoader');
 
   let title: string = 'QR Code Summaries created and shared by me';
 </script>
@@ -47,7 +49,9 @@
             <Button color="danger" on:click={async function () {
               let success = await shlClient.deleteShl(shl);
               if (success) {
-                $shlStore = await shlClient.getUserShls();
+                // Drop it from the list straight away, so it's gone even if the refresh fails
+                $shlStore = $shlStore.filter((s) => s.id !== shl.id);
+                await userShlsLoader.load();
               }
             }}>
               <Icon name="trash3" />

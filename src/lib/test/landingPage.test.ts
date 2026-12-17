@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import { writable } from 'svelte/store';
+import { tick } from 'svelte';
+import { writable, type Writable } from 'svelte/store';
 import { fakeAuth } from '$lib/test/mocks';
+import type { UserDemographics } from '$lib/utils/types';
 import LandingPage from '../../routes/(landing)/+page.svelte';
 
 // instance_config.ts pulls in an instance-specific config alias and an SCSS import at module
@@ -17,12 +19,14 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn()
 }));
 
-function renderLandingPage(overrides: { authenticated?: boolean; user?: unknown } = {}) {
+function renderLandingPage(
+  overrides: { authenticated?: boolean; user?: unknown; demographics?: Writable<UserDemographics> } = {}
+) {
   const auth = fakeAuth({
     authenticated: writable(overrides.authenticated ?? false),
     user: writable(overrides.user ?? null)
   } as any);
-  const fhirDataService = { demographics: writable({}) };
+  const fhirDataService = { demographics: overrides.demographics ?? writable({}) };
 
   return render(LandingPage, {
     context: new Map([
@@ -57,5 +61,25 @@ describe('landing page', () => {
     expect(screen.getByText(/Welcome, Jane\./)).toBeInTheDocument();
     expect(screen.getByText('Get started')).toBeInTheDocument();
     expect(screen.queryByText('Sign In')).not.toBeInTheDocument();
+  });
+
+  it('greets the user by their About Me first name, and updates when it loads', async () => {
+    const demographics = writable<UserDemographics>({});
+    renderLandingPage({
+      authenticated: true,
+      user: { profile: { given_name: 'Jane', sub: 'user-1' } },
+      demographics
+    });
+    expect(screen.getByText(/Welcome, Jane\./)).toBeInTheDocument();
+
+    demographics.set({ first: 'Janie' });
+    await tick();
+    expect(screen.getByText(/Welcome, Janie\./)).toBeInTheDocument();
+  });
+
+  it('greets the user without a name when none is known', () => {
+    renderLandingPage({ authenticated: true, user: { profile: { sub: 'user-1' } } });
+
+    expect(screen.getByText(/^Welcome\.$/)).toBeInTheDocument();
   });
 });
