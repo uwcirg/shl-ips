@@ -177,6 +177,15 @@ export function hasChoiceDTField(prefix: string, resource: Resource): boolean {
   return Object.keys(resource).some(k => k.startsWith(prefix));
 }
 
+// The field an Observation or DiagnosticReport is dated by: when it was effective (effective[x]),
+// else when it was issued
+export function effectiveDateField(resource: Resource | undefined): 'effective' | 'issued' | undefined {
+  if (!resource) return undefined;
+  if (hasChoiceDTField('effective', resource)) return 'effective';
+  if ((resource as { issued?: string }).issued) return 'issued';
+  return undefined;
+}
+
 export function choiceDTFields(prefix: string, resource: Resource): DateTimeFields {
   if (!resource  || !prefix) return {};
   if (resource[prefix]) {

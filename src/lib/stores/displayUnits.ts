@@ -112,10 +112,37 @@ function observationChartGroups(items: CategorizedResource[]): GroupResult<Obser
 
 export const OBSERVATION_MEMBERS = 'observationMembers';
 
+// Observations reachable through the hasMember references of the given ones, at any depth (a panel
+// of panels), leaving out those already shown. Group templates offer these for hasMember
+// resolution, so a member that is itself a panel can show its own members.
+function nestedMembers(
+  start: CategorizedResource[],
+  shown: CategorizedResource[],
+  index: ReferenceIndex,
+  byTempId: Map<string, CategorizedResource>
+): CategorizedResource[] {
+  const seen = new Set(shown.map(item => item.rh.tempId));
+  const found: CategorizedResource[] = [];
+  const queue = [...start];
+  while (queue.length > 0) {
+    const item = queue.shift()!;
+    for (const ref of (item.rh.resource as Observation).hasMember ?? []) {
+      const target = ref.reference ? index.resolve(ref.reference, item.source) : undefined;
+      const resolved = target ? byTempId.get(target.rh.tempId) : undefined;
+      if (resolved?.rh.resource.resourceType !== 'Observation' || seen.has(resolved.rh.tempId)) continue;
+      seen.add(resolved.rh.tempId);
+      found.push(resolved);
+      queue.push(resolved);
+    }
+  }
+  return found;
+}
+
 export interface ObservationMembersData {
   parent: CategorizedResource;
   members: CategorizedResource[]; // the referenced Observations, in the parent's own hasMember order
   unresolved: string[];           // display text of members that couldn't be resolved
+  nested: CategorizedResource[];  // the members' own hasMember Observations, at any depth
 }
 
 // An Observation that points at others with hasMember (e.g. a panel or battery) plus the
@@ -148,7 +175,7 @@ export const observationMembersGrouper: Grouper<ObservationMembersData> = {
         key: `members:${item.rh.tempId}`,
         members: [item, ...memberItems],
         anchor: item,
-        data: { parent: item, members: memberItems, unresolved }
+        data: { parent: item, members: memberItems, unresolved, nested: nestedMembers(memberItems, [item, ...memberItems], index, byTempId) }
       });
     }
     return results;
@@ -161,6 +188,7 @@ export interface DiagnosticReportData {
   report: CategorizedResource;
   results: CategorizedResource[]; // the referenced Observations, in the report's own result order
   unresolved: string[];           // display text of results that couldn't be resolved
+  nested: CategorizedResource[];  // the results' own hasMember Observations, at any depth
 }
 
 // A DiagnosticReport plus the Observations its result[] references. The report is the anchor,
@@ -191,7 +219,7 @@ export const diagnosticReportGrouper: Grouper<DiagnosticReportData> = {
         key: `report:${item.rh.tempId}`,
         members: [item, ...resultItems],
         anchor: item,
-        data: { report: item, results: resultItems, unresolved }
+        data: { report: item, results: resultItems, unresolved, nested: nestedMembers(resultItems, resultItems, index, byTempId) }
       });
     }
     return results;

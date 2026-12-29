@@ -4,7 +4,7 @@
   import ObservationTemplate from '$lib/components/resource-templates/Observation.svelte';
   import DiagnosticReportCard from '$lib/components/resource-templates/DiagnosticReportCard.svelte';
   import GroupShowMore from '$lib/components/resource-templates/GroupShowMore.svelte';
-  import { getEntry, hasChoiceDTField } from '$lib/utils/util';
+  import { effectiveDateField, getEntry } from '$lib/utils/util';
 
   // Used when a report is shown on its own: results that can't be resolved into a grouped
   // display (contained resources, unresolvable references) and the viewer/selector views.
@@ -65,7 +65,7 @@
   $: visibleResults = showAll ? results : results.slice(0, INITIAL_RESULTS);
   $: hiddenCount = results.length - visibleResults.length;
   // The report's date is shown once in the header, so results don't repeat it
-  $: hideResultDates = hasChoiceDTField('effective', resource);
+  $: hideResultDates = !!effectiveDateField(resource);
 </script>
 
 <DiagnosticReportCard report={resource}>
