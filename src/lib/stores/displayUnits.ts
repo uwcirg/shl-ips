@@ -138,6 +138,27 @@ function nestedMembers(
   return found;
 }
 
+// The Observations a DiagnosticReport's result[] references, in the report's order, plus the
+// display text of results that couldn't be resolved
+function reportResults(
+  item: CategorizedResource,
+  index: ReferenceIndex,
+  byTempId: Map<string, CategorizedResource>
+): { results: CategorizedResource[], unresolved: string[] } {
+  const observations = new Map<string, CategorizedResource>();
+  const unresolved: string[] = [];
+  for (const ref of (item.rh.resource as DiagnosticReport).result ?? []) {
+    const target = ref.reference ? index.resolve(ref.reference, item.source) : undefined;
+    const resolved = target ? byTempId.get(target.rh.tempId) : undefined;
+    if (resolved?.rh.resource.resourceType === 'Observation') {
+      observations.set(resolved.rh.tempId, resolved);
+    } else if (ref.display) {
+      unresolved.push(ref.display);
+    }
+  }
+  return { results: [...observations.values()], unresolved };
+}
+
 export interface ObservationMembersData {
   parent: CategorizedResource;
   members: CategorizedResource[]; // the referenced Observations, in the parent's own hasMember order
@@ -148,15 +169,20 @@ export interface ObservationMembersData {
 // An Observation that points at others with hasMember (e.g. a panel or battery) plus the
 // Observations it references, which are shown under it. The parent is the anchor, so the group sorts
 // and categorizes as the parent. An Observation that is already in a chart keeps that display, and a
-// parent none of whose members resolve stays a single row.
+// parent none of whose members resolve stays a single row. A panel that is a DiagnosticReport's
+// result is shown with its members inside that report, so it gets no group of its own.
 export const observationMembersGrouper: Grouper<ObservationMembersData> = {
   type: OBSERVATION_MEMBERS,
   group(items, index) {
     const byTempId = new Map(items.map(item => [item.rh.tempId, item]));
     const charted = new Set(observationChartGroups(items).flatMap(result => result.members.map(m => m.rh.tempId)));
+    const reported = new Set(items
+      .filter(item => item.rh.resource.resourceType === 'DiagnosticReport')
+      .flatMap(item => reportResults(item, index, byTempId).results.map(result => result.rh.tempId)));
     const results: GroupResult<ObservationMembersData>[] = [];
     for (const item of items) {
-      if (item.rh.resource.resourceType !== 'Observation' || charted.has(item.rh.tempId)) continue;
+      if (item.rh.resource.resourceType !== 'Observation') continue;
+      if (charted.has(item.rh.tempId) || reported.has(item.rh.tempId)) continue;
       const hasMember = (item.rh.resource as Observation).hasMember ?? [];
       const members = new Map<string, CategorizedResource>();
       const unresolved: string[] = [];
@@ -186,7 +212,7 @@ export const DIAGNOSTIC_REPORT = 'diagnosticReport';
 
 export interface DiagnosticReportData {
   report: CategorizedResource;
-  results: CategorizedResource[]; // the referenced Observations, in the report's own result order
+  results: CategorizedResource[]; // the referenced Observations, in the report's own result order, less any that are members of another result
   unresolved: string[];           // display text of results that couldn't be resolved
   nested: CategorizedResource[];  // the results' own hasMember Observations, at any depth
 }
@@ -194,6 +220,8 @@ export interface DiagnosticReportData {
 // A DiagnosticReport plus the Observations its result[] references. The report is the anchor,
 // so the group sorts and categorizes as the report. An Observation referenced by several
 // reports appears in each. Reports with no resolvable Observation results stay single rows.
+// If a DiagnosticReport has a panel result Observation, that panel's members are only shown
+// under the panel result.
 export const diagnosticReportGrouper: Grouper<DiagnosticReportData> = {
   type: DIAGNOSTIC_REPORT,
   group(items, index) {
@@ -201,25 +229,22 @@ export const diagnosticReportGrouper: Grouper<DiagnosticReportData> = {
     const results: GroupResult<DiagnosticReportData>[] = [];
     for (const item of items) {
       if (item.rh.resource.resourceType !== 'DiagnosticReport') continue;
-      const report = item.rh.resource as DiagnosticReport;
-      const observations = new Map<string, CategorizedResource>();
-      const unresolved: string[] = [];
-      for (const ref of report.result ?? []) {
-        const target = ref.reference ? index.resolve(ref.reference, item.source) : undefined;
-        const resolved = target ? byTempId.get(target.rh.tempId) : undefined;
-        if (resolved?.rh.resource.resourceType === 'Observation') {
-          observations.set(resolved.rh.tempId, resolved);
-        } else if (ref.display) {
-          unresolved.push(ref.display);
-        }
-      }
-      if (observations.size === 0) continue;
-      const resultItems = [...observations.values()];
+      const { results: resultItems, unresolved } = reportResults(item, index, byTempId);
+      if (resultItems.length === 0) continue;
+      // What each result reaches through hasMember. A result is left out of the top level when
+      // another result reaches it but it doesn't reach that one back, so a cycle keeps both.
+      const reach = new Map(resultItems.map(result =>
+        [result.rh.tempId, new Set(nestedMembers([result], [result], index, byTempId).map(m => m.rh.tempId))]));
+      const underAnother = (result: CategorizedResource) => resultItems.some(other =>
+        other !== result
+        && reach.get(other.rh.tempId)!.has(result.rh.tempId)
+        && !reach.get(result.rh.tempId)!.has(other.rh.tempId));
+      const topLevel = resultItems.filter(result => !underAnother(result));
       results.push({
         key: `report:${item.rh.tempId}`,
         members: [item, ...resultItems],
         anchor: item,
-        data: { report: item, results: resultItems, unresolved, nested: nestedMembers(resultItems, resultItems, index, byTempId) }
+        data: { report: item, results: topLevel, unresolved, nested: nestedMembers(topLevel, topLevel, index, byTempId) }
       });
     }
     return results;
