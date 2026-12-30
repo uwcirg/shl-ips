@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge } from '@sveltestrap/sveltestrap';
   import type { DiagnosticReport, Observation } from 'fhir/r4';
-  import { choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
+  import { choiceDTFields, effectiveDateField } from '$lib/utils/util';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
 
@@ -16,6 +16,8 @@
   export let report: DiagnosticReport | Observation;
 
   $: category = report.category?.[0]?.coding?.[0];
+  // Dated by when it was effective, else when it was issued
+  $: dateField = effectiveDateField(report);
 </script>
 
 <div class="report-card border rounded-4 p-3">
@@ -24,8 +26,8 @@
       {#if report.code}
         <CodeableConcept codeableConcept={report.code} />
       {/if}
-      {#if hasChoiceDTField('effective', report)}
-        <DateLine fields={choiceDTFields('effective', report)} />
+      {#if dateField}
+        <DateLine fields={choiceDTFields(dateField, report)} />
       {/if}
       <slot name="details" />
     </div>

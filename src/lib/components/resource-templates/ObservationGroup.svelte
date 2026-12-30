@@ -4,7 +4,7 @@
   import type { GroupUnit, ObservationSeriesData } from '$lib/stores/displayUnits';
   import type { ResourceHelper } from '$lib/utils/ResourceHelper';
   import { getObservationDisplayValue } from '$lib/utils/observationSparkline';
-  import { choiceDTFields, hasChoiceDTField } from '$lib/utils/util';
+  import { choiceDTFields, effectiveDateField } from '$lib/utils/util';
   import ObservationChart from '$lib/components/resource-templates/ObservationChart.svelte';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import Date from '$lib/components/resource-templates/Date.svelte';
@@ -68,6 +68,7 @@
       {@const resource = asObservation(member.rh)}
       {@const id = member.rh.tempId}
       {@const name = sourceName(member.source, $colorMap)}
+      {@const dateField = effectiveDateField(resource)}
       <!-- svelte-ignore a11y-click-events-have-key-events -->
       <div
         class="reading"
@@ -78,8 +79,8 @@
         on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && select(id)}
       >
         <span class="reading-date">
-          {#if hasChoiceDTField('effective', resource)}
-            <Date fields={choiceDTFields('effective', resource)} />
+          {#if dateField}
+            <Date fields={choiceDTFields(dateField, resource)} />
           {/if}
         </span>
         <span class="reading-value">

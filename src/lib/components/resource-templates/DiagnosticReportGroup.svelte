@@ -3,7 +3,7 @@
   import type { DiagnosticReport } from 'fhir/r4';
   import type { DiagnosticReportData, GroupUnit } from '$lib/stores/displayUnits';
   import type { ResourceHelper } from '$lib/utils/ResourceHelper';
-  import { hasChoiceDTField } from '$lib/utils/util';
+  import { effectiveDateField } from '$lib/utils/util';
   import DiagnosticReportCard from '$lib/components/resource-templates/DiagnosticReportCard.svelte';
   import GroupShowMore from '$lib/components/resource-templates/GroupShowMore.svelte';
   import ObservationTemplate from '$lib/components/resource-templates/Observation.svelte';
@@ -28,11 +28,11 @@
   $: results = unit.data.results;
   $: visibleResults = showAll ? results : results.slice(0, INITIAL_RESULTS);
   $: hiddenCount = results.length - visibleResults.length;
-  // Only the report's own results are offered for hasMember resolution, which keeps each
-  // result from searching (and graphing against) the whole collection
-  $: resultEntries = results.map(result => ({ resource: result.rh.resource }));
+  // Only the report's results, and their own hasMember members in turn, are offered for hasMember
+  // resolution, which keeps each result from searching (and graphing against) the whole collection
+  $: resultEntries = [...results, ...unit.data.nested].map(result => ({ resource: result.rh.resource }));
   // The report's date is shown once in the header, so results don't repeat it
-  $: hideResultDates = hasChoiceDTField('effective', report);
+  $: hideResultDates = !!effectiveDateField(report);
 </script>
 
 <DiagnosticReportCard {report}>
