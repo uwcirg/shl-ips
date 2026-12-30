@@ -31,9 +31,9 @@
   $: members = unit.data.members;
   $: visibleMembers = showAll ? members : members.slice(0, INITIAL_MEMBERS);
   $: hiddenCount = members.length - visibleMembers.length;
-  // Only the parent's own members are offered for hasMember resolution, which keeps each member
-  // from searching (and graphing against) the whole collection
-  $: memberEntries = members.map(member => ({ resource: member.rh.resource }));
+  // Only the parent's members, and their own members in turn, are offered for hasMember resolution,
+  // which keeps each member from searching (and graphing against) the whole collection
+  $: memberEntries = [...members, ...unit.data.nested].map(member => ({ resource: member.rh.resource }));
   // The parent's own value and notes, if it has any
   $: value = getValueString(parent);
   $: notes = parent.note?.map(note => note.text).filter((text): text is string => !!text) ?? [];

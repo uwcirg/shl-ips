@@ -1,6 +1,9 @@
 <script lang="ts">
+  import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
-  import { base64toBlob } from '$lib/utils/util';
+  import StatusBadge, { GENERIC_STATUSES } from '$lib/components/resource-templates/StatusBadge.svelte';
+  import DateLine from '$lib/components/resource-templates/DateLine.svelte';
+  import { base64toBlob, choiceDTFields } from '$lib/utils/util';
   import type { DocumentReferencePOLST, ResourceTemplateParams } from '$lib/utils/types';
   
   export let content: ResourceTemplateParams<DocumentReferencePOLST>; // Define a prop to pass the data to the component
@@ -57,6 +60,14 @@
 
 <div class:is-revoked={isRevoked}>
 
+<!-- Only an unusual status gets a badge: not a "current" document, or a "final" one -->
+<StatusBadge
+  status={resource.status}
+  usual={GENERIC_STATUSES}
+  additional={[{ status: resource.docStatus, usual: GENERIC_STATUSES }]}
+  br
+/>
+
 <!--
 Type: {resource.resourceType}
 <br>
@@ -69,22 +80,16 @@ Text:
 <br>
 -->
 
-{#if resource.category}
-  <FieldLabel>Category</FieldLabel>
-  {resource.category?.[0].coding?.[0].display} (LOINC {resource.category?.[0].coding?.[0].code})
-  <br>
-{/if}
-{#if resource.type?.coding}
-  <FieldLabel>Type</FieldLabel>
+{#if resource.type}
   <!-- 42348-3 is for "Advance Directive"; per cthon, it's presence here is redundant w/ category above. -->
-  {#if resource.type?.coding?.[0]}
-    {resource.type?.coding?.[0].display} (LOINC {resource.type?.coding?.[0].code})
-  {/if}
-  {#if resource.type?.coding?.[1]}
-    {resource.type?.coding?.[1].display} (LOINC {resource.type?.coding?.[1].code})
-  {/if}
-  <br>
+  <CodeableConcept codeableConcept={resource.type} />
 {/if}
+{#each resource.category ?? [] as category}
+  <div class="d-flex flex-wrap column-gap-1 align-items-baseline">
+    <FieldLabel>Category</FieldLabel>
+    <div><CodeableConcept codeableConcept={category} bold={false} /></div>
+  </div>
+{/each}
 {#if resource.description}
   <FieldLabel>Description</FieldLabel> {resource.description}
   <br>
@@ -102,19 +107,6 @@ Text:
   <FieldLabel>Version number</FieldLabel> {resource.extension[0].valueInteger}
   <br>
 {/if}
-<!-- This is the date that the DocumentReference resource was created, not of interest.
-<b>Date:</b>
-{#if resource.date}
-  {resource.date}
-{/if}
-<br>
--->
-
-{#if resource.status}
-  <FieldLabel>Status</FieldLabel> {resource.status}
-  <br>
-{/if}
-
 <!-- Revoke Status -->
 {#if resource.extension}
   {#each resource.extension as ext}
@@ -123,15 +115,6 @@ Text:
       <br>
     {/if}
   {/each}
-{/if}
-
-{#if resource.docStatus}
-<FieldLabel>docStatus</FieldLabel> {resource.docStatus}
-<br>
-{/if}
-{#if resource.description}
-  {resource.description}
-  <br>
 {/if}
 
 {#if structuredFields.isPolst && (structuredFields.isCpr || structuredFields.isComfortTreatments || structuredFields.isAdditionalTx || structuredFields.isMedicallyAssisted)}
@@ -204,10 +187,14 @@ Text:
         {/await}
       {:else if content.attachment.contentType === "text/plain"}
         <FieldLabel>Text</FieldLabel>
-        <p class="attachment-text">{decodeText(content.attachment.data)}</p>
+        <span class="attachment-text">{decodeText(content.attachment.data)}</span>
       {/if}
     {/if}
   {/each}
+{/if}
+
+{#if resource.date}
+  <DateLine fields={choiceDTFields("date", resource)} />
 {/if}
 
 </div>

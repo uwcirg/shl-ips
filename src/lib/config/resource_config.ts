@@ -144,7 +144,7 @@ export const RESOURCE_CONFIG: Record<string, any> = {
     'DiagnosticReport': {
       category: 'Diagnostics',
       component: DiagnosticReport,
-      sortFields: ['effective', 'instant']
+      sortFields: ['effective', 'issued']
     },
     'DocumentReference': {
       category: 'Documents',

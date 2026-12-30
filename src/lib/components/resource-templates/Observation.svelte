@@ -1,11 +1,11 @@
 <script lang="ts">
   import FieldLabel from '$lib/components/resource-templates/FieldLabel.svelte';
   import { Button, Icon } from '@sveltestrap/sveltestrap';
-  import type { BundleEntry, Observation } from "fhir/r4";
+  import type { BundleEntry, Observation, Resource } from "fhir/r4";
   import type { ResourceTemplateParams } from '$lib/utils/types';
   import { getEntry } from '$lib/utils/util';
   import OccupationalData from '$lib/components/resource-templates/OccupationalData.svelte';
-  import { hasChoiceDTField, choiceDTFields } from '$lib/utils/util';
+  import { choiceDTFields, effectiveDateField } from '$lib/utils/util';
   import CodeableConcept from '$lib/components/resource-templates/CodeableConcept.svelte';
   import DateLine from '$lib/components/resource-templates/DateLine.svelte';
   import { buildObservationSeriesMap, type SparklinePoint, sparklineSeriesFor, getValueString } from '$lib/utils/observationSparkline';
@@ -16,6 +16,17 @@
 
   let resource: Observation;
   $: if (content) resource = content.resource;
+  // Dated by when it was effective, else when it was issued
+  $: dateField = effectiveDateField(resource);
+  $: value = getValueString(resource);
+
+  // Measured values ("120 mmHg", "1 - 3 /min", "true") are kept on one line so a number never
+  // splits from its unit. Text and coded values can run long, so they wrap as usual.
+  const UNBROKEN_VALUE_KEYS = new Set([
+    'valueQuantity', 'valueInteger', 'valueDecimal', 'valueRange', 'valueRatio', 'valueBoolean', 'valueTime', 'valueDateTime'
+  ]);
+  const keepsTogether = (element: object | undefined) =>
+    !!element && Object.keys(element).some((key) => UNBROKEN_VALUE_KEYS.has(key));
 
   const odhResourceCodes = [
     "74165-2", // Employment status
@@ -40,14 +51,12 @@
         let memberFields: ResolvedMember = {};
   
         if (member.reference) {
-          let memberResource: Observation | undefined;
-          if (resource.contained?.[0]?.resourceType === 'Observation') {
-            memberResource = resource.contained[0] as Observation;
-          } else {
-            memberResource = getEntry(content.entries as BundleEntry[], member.reference) as Observation;
-          }
-          if (memberResource) {
-            memberFields.resource = memberResource;
+          // "#id" points at a resource contained in this one; anything else at another entry
+          const target = member.reference.startsWith('#')
+            ? resource.contained?.find((contained: Resource) => contained.id === member.reference?.slice(1))
+            : getEntry((content.entries ?? []) as BundleEntry[], member.reference);
+          if (target?.resourceType === 'Observation') {
+            memberFields.resource = target as Observation;
           }
         }
   
@@ -82,20 +91,22 @@
     {#if odhResourceCodes.includes(resource.code?.coding?.[0].code ?? "")}
       <OccupationalData {content} />
     {:else}
+      <!-- A value sits on its code's line, as "Systolic: 120 mmHg". A measured value doesn't break
+           inside, so on a narrow screen it moves to the next line whole rather than splitting from
+           its unit. -->
       {#if resource.code}
-        <CodeableConcept codeableConcept={resource.code} />
+        <CodeableConcept codeableConcept={resource.code}>{#if value}<strong>:</strong> <span class:text-nowrap={keepsTogether(resource)}>{value}</span>{/if}</CodeableConcept>
+      {:else if value}
+        {value}<br>
       {/if}
-      {#if getValueString(resource)}
-        {getValueString(resource)}<br>
-      {/if}
-      {#if resource.component}
-        {#each resource.component as component}
-          <CodeableConcept codeableConcept={component.code} />
-          {#if getValueString(component)}
-            {getValueString(component)}<br>
-          {/if}
-        {/each}
-      {/if}
+      {#each resource.component ?? [] as component}
+        {@const componentValue = getValueString(component)}
+        {#if component.code}
+          <CodeableConcept codeableConcept={component.code}>{#if componentValue}<strong>:</strong> <span class:text-nowrap={keepsTogether(component)}>{componentValue}</span>{/if}</CodeableConcept>
+        {:else if componentValue}
+          {componentValue}<br>
+        {/if}
+      {/each}
       {#if resource.note}
       {#each resource.note as note}
         {#if note.text}
@@ -125,7 +136,7 @@
                     {#if member.resource}
                       <svelte:self
                         content={{ resource: member.resource, entries: content.entries }}
-                        contained={hasChoiceDTField("effective", member.resource)}
+                        contained={!!effectiveDateField(member.resource)}
                       />
                     {:else if member.display}
                       <strong>{member.display}</strong>
@@ -138,8 +149,8 @@
           </table>
         {/if}
       {/if}
-      {#if !contained && hasChoiceDTField("effective", resource)}
-        <DateLine fields={choiceDTFields("effective", resource)} />
+      {#if !contained && dateField}
+        <DateLine fields={choiceDTFields(dateField, resource)} />
       {/if}
     {/if}
   </div>

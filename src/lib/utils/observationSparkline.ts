@@ -1,5 +1,5 @@
 import type { CodeableConcept, Observation, ObservationComponent, Resource } from 'fhir/r4';
-import { getCodeLabel, getFHIRDateAndPrecision } from '$lib/utils/util';
+import { effectiveDateField, getCodeLabel, getFHIRDateAndPrecision } from '$lib/utils/util';
 
 const ORDINAL_VALUE_URL = 'http://hl7.org/fhir/StructureDefinition/ordinalValue';
 
@@ -114,7 +114,8 @@ export function buildObservationSeriesIndex(items: SeriesItem[]): SeriesIndex {
     if (codes.length === 0) continue;
     const y = getObservationNumericValue(resource);
     if (y === undefined) continue;
-    const date = getFHIRDateAndPrecision(resource, 'effective');
+    const dateField = effectiveDateField(resource);
+    const date = dateField ? getFHIRDateAndPrecision(resource, dateField) : null;
     candidates.push({ id, resource, source, y, time: date ? date.date.getTime() : 0, codes, unit: getObservationUnit(resource), unitLabel: getDisplayUnit(resource.valueQuantity) });
   }
 
@@ -340,7 +341,8 @@ export function buildObservationPanels(items: SeriesItem[]): Map<string, Observa
     if (codes.length === 0) continue;
     const componentValues = getObservationComponentValues(resource);
     if (componentValues.length === 0) continue;
-    const date = getFHIRDateAndPrecision(resource, 'effective');
+    const dateField = effectiveDateField(resource);
+    const date = dateField ? getFHIRDateAndPrecision(resource, dateField) : null;
     candidates.push({ id, resource, source, time: date ? date.date.getTime() : 0, codes, componentValues });
   }
 
