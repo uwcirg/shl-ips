@@ -19,13 +19,22 @@ import {
 } from "$lib/config/config";
 import type { IAuthService, ResourceRetrieveEvent, UserDemographics } from "$lib/utils/types";
 import { ResourceHelper } from "$lib/utils/ResourceHelper";
-import type { Bundle, BundleEntry, Patient, Resource } from "fhir/r4";
+import type { Bundle, BundleEntry, Meta, Patient, Resource } from "fhir/r4";
 import { constructPatientResource, getDemographicsFromPatient, fetchEverything, missingReferenceTargets } from "$lib/utils/util";
 import { uploadBundleEntries, getPatientReferenceFromTransactionResponse } from "$lib/utils/resourceUploader";
 import { StateManager, type State } from "$lib/utils/StateManager";
 import { prepareImportedResources, entriesToResources, reconcileResourcesWithOriginalEntries, finalizeForUpload, diffDataset, matchBySourceIdentifier, pruneUnlinkedEntries, stampExtractedResources } from "$lib/utils/importNormalization";
 import type { DatasetDiff, NormalizedBundleEntry, NormalizedIdEntry } from "$lib/utils/importNormalization";
 import { extractResourcesFromQuestionnaireResponse } from "./sdcClient";
+import {
+  applyAnnotationsInPlace,
+  copyAnnotations,
+  getPatientNote,
+  isFlagged,
+  withAnnotations,
+  type ResourceAnnotations
+} from "$lib/utils/resourceAnnotations";
+import { USER_FLAG_CODE, USER_FLAG_SYSTEM } from "$lib/config/annotations";
 
 export interface SyncProgress {
   total: number;      // datasets being synced
@@ -121,6 +130,11 @@ export class FHIRDataService {
 
   // Tail of the queue that serializes master patient read-modify-write updates
   private masterPatientWriteQueue: Promise<unknown> = Promise.resolve();
+
+  // Annotations saved while a dataset was reloading, by `category|method|source` and then
+  // `Type/id`: the reload's data may have been fetched before the save, so they are applied to it
+  // before it replaces what is on screen (see syncDataset)
+  private pendingAnnotationSaves = new Map<string, Map<string, Meta | undefined>>();
 
   constructor(auth: IAuthService) {
     this.auth = auth;
@@ -397,13 +411,31 @@ export class FHIRDataService {
     try {
       const resources = await this.fetchDatasetResources(`Patient/${seedPatient.id}`, onPage);
       if (!showPagesAsTheyArrive) {
-        status = this.addDatasetToUserResources(new ResourceCollection(resources)).status;
+        const reloaded = new ResourceCollection(resources);
+        this.applyPendingAnnotationSaves(`${category}|${method}|${source}`, reloaded);
+        status = this.addDatasetToUserResources(reloaded).status;
       }
       status.set({ state: StateManager.State.IDLE });
     } catch (err) {
       // If some pages are already shown, they stay, with the dataset marked as failed
       status.set({ state: StateManager.State.ERROR });
       console.warn(`Couldn't show current data for ${source}`, err);
+    } finally {
+      // A first load keeps the helpers a save changed (addResources skips duplicates), and a failed
+      // reload keeps the old collection, so nothing saved during the sync is left to apply
+      this.pendingAnnotationSaves.delete(`${category}|${method}|${source}`);
+    }
+  }
+
+  // Puts annotations saved during a reload onto the reloaded resources, which may predate them
+  private applyPendingAnnotationSaves(datasetKey: string, collection: ResourceCollection) {
+    const pending = this.pendingAnnotationSaves.get(datasetKey);
+    if (!pending?.size) return;
+    for (const rh of collection.flattenResources(get(collection.resources)) as ResourceHelper[]) {
+      const key = `${rh.resource.resourceType}/${rh.resource.id}`;
+      if (pending.has(key)) {
+        applyAnnotationsInPlace(rh, pending.get(key));
+      }
     }
   }
 
@@ -661,6 +693,127 @@ export class FHIRDataService {
     }
     const sortedDatasetsWithStatus = datasetsWithStatus.sort((a, b) => new Date((get(b.collection.patient))?.meta?.lastUpdated).getTime() - new Date((get(a.collection.patient))?.meta?.lastUpdated).getTime());
     return sortedDatasetsWithStatus as Array<{ status: StateManager, collection: ResourceCollection}>;
+  }
+
+  // Each dataset's helpers for the resource with this type and id, with the dataset's key
+  private *datasetResourcesById(resourceType: string, id: string) {
+    const userResources = get(this.userResources);
+    for (const category in userResources) {
+      for (const method in userResources[category]) {
+        for (const source in userResources[category][method]) {
+          const dataset = userResources[category][method][source];
+          const resources = dataset.collection.flattenResources(get(dataset.collection.resources)) as ResourceHelper[];
+          for (const rh of resources) {
+            if (rh.resource.resourceType === resourceType && rh.resource.id === id) {
+              yield { datasetKey: `${category}|${method}|${source}`, dataset, rh };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * The helper a dataset holds for the resource with this type and id. Annotations are saved
+   * through it, since other views (e.g. a summary being built) hold copies that may differ from
+   * what is on the server.
+   */
+  findDatasetResource(resourceType: string, id: string): ResourceHelper | undefined {
+    for (const { rh } of this.datasetResourcesById(resourceType, id)) {
+      return rh;
+    }
+    return undefined;
+  }
+
+  /**
+   * Saves the patient's flag and note on a resource of one of their datasets, given the dataset's
+   * own helper for it (see findDatasetResource). Only that resource changes: its meta is updated in
+   * place from what the server saved, so nothing is refetched or regrouped (see
+   * applyAnnotationsInPlace).
+   *
+   * The resource is PUT with the new meta. The server keeps tags across a PUT, so removing the flag
+   * takes a $meta-delete as well. Throws a FHIRServiceError if the PUT fails, in which case nothing
+   * changed. If only the $meta-delete fails, the note is saved and the resource stays flagged, which
+   * the resource then shows, and it throws.
+   */
+  async saveResourceAnnotations(rh: ResourceHelper, annotations: ResourceAnnotations): Promise<void> {
+    const resource = rh.original_resource;
+    const { resourceType, id } = resource;
+    if (!id) {
+      throw new FHIRServiceError('This record has not been saved yet', 'saveResourceAnnotations');
+    }
+    const url = `${INTERMEDIATE_FHIR_SERVER_BASE}/${resourceType}/${encodeURIComponent(id)}`;
+    const authorization = `Bearer ${await this.auth.getAccessToken()}`;
+    const removingFlag = isFlagged(resource) && !annotations.flagged;
+    const updated = withAnnotations(resource, annotations);
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/fhir+json',
+          'Prefer': 'return=representation',
+          'Authorization': authorization
+        },
+        body: JSON.stringify(updated)
+      });
+    } catch (err) {
+      throw new FHIRServiceError('Your changes could not be saved', 'saveResourceAnnotations', err);
+    }
+    if (!response.ok) {
+      throw new FHIRServiceError('Your changes could not be saved', 'saveResourceAnnotations', response);
+    }
+    // The write went through; if its result can't be read, what was sent stands in for it
+    const saved: Resource = await response.json().catch(() => undefined) ?? updated;
+
+    if (!removingFlag) {
+      this.applySavedAnnotations(rh, saved.meta);
+      return;
+    }
+
+    try {
+      const metaDelete = await fetch(`${url}/$meta-delete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/fhir+json',
+          'Authorization': authorization
+        },
+        body: JSON.stringify({
+          resourceType: 'Parameters',
+          parameter: [{ name: 'meta', valueMeta: { tag: [{ system: USER_FLAG_SYSTEM, code: USER_FLAG_CODE }] } }]
+        })
+      });
+      if (!metaDelete.ok) {
+        throw metaDelete;
+      }
+    } catch (err) {
+      // What the PUT saved, so the resource shows it is still flagged
+      this.applySavedAnnotations(rh, saved.meta);
+      throw new FHIRServiceError('Your note was saved, but the flag could not be removed', 'saveResourceAnnotations', err);
+    }
+    // The saved meta without the flag, which the $meta-delete removed
+    this.applySavedAnnotations(rh, withAnnotations(saved, { flagged: false, note: getPatientNote(saved) ?? '' }).meta);
+  }
+
+  /**
+   * Puts saved meta on the helper it was saved through and on any other helper a dataset holds for
+   * the same resource (e.g. a reload that finished while the save was in flight). For a dataset
+   * still reloading, it is kept to apply to the reloaded data too (see syncDataset).
+   */
+  private applySavedAnnotations(rh: ResourceHelper, meta: Meta | undefined) {
+    const { resourceType, id } = rh.resource;
+    applyAnnotationsInPlace(rh, meta);
+    for (const { datasetKey, dataset, rh: held } of this.datasetResourcesById(resourceType, id!)) {
+      if (held !== rh) {
+        applyAnnotationsInPlace(held, meta);
+      }
+      if (get(dataset.status).state === StateManager.State.LOADING) {
+        const pending = this.pendingAnnotationSaves.get(datasetKey) ?? new Map<string, Meta | undefined>();
+        pending.set(`${resourceType}/${id}`, meta ? structuredClone(meta) : undefined);
+        this.pendingAnnotationSaves.set(datasetKey, pending);
+      }
+    }
   }
 
   /**
@@ -921,6 +1074,11 @@ export class FHIRDataService {
     const diff = existingDataset && existingState === 'loaded'
       ? diffDataset(resources, existingDataset.collection.getFHIRResources(), matchBySourceIdentifier(dataset.source))
       : undefined;
+    // The patient's flags and notes on the resources being replaced carry over to their replacements,
+    // which are the objects in resources, so they are uploaded with them
+    for (const { incoming, existing } of [...(diff?.updated ?? []), ...(diff?.unchanged ?? [])]) {
+      copyAnnotations(existing, incoming);
+    }
     return { dataset, entries, resources, existingDataset: existingState, diff };
   }
 
@@ -1016,6 +1174,8 @@ export class FHIRDataService {
     // Finalize the add - dataset is on server, bring it to the client
     newDataset = await this.fetchDatasetFromPatientReference(patientReference);
     this.addDatasetToUserResources(newDataset);
+    // Saves to the replaced dataset's resources while this ran have nothing left to apply to
+    this.pendingAnnotationSaves.delete(`${dataset.category}|${dataset.method}|${dataset.source}`);
     status.set({ state: StateManager.State.IDLE });
   }
   
