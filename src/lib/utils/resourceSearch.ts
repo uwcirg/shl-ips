@@ -4,6 +4,7 @@ searched by. Both are independent of what the display templates show.
 
   getResourceDateSpan(resource)          // { start, end } in ms, or undefined if the type has no date
   getSearchText(item, referenceIndex)    // lowercased text, including directly referenced resources
+                                         // and the patient's own note on the resource
 ***/
 
 import type { Resource } from 'fhir/r4';
@@ -11,6 +12,7 @@ import type { CategorizedResource } from '$lib/stores/categorizedResources';
 import { RESOURCE_CONFIG } from '$lib/config/resource_config';
 import { collectReferences, type ReferenceIndex } from '$lib/utils/referenceIndex';
 import { choiceDTFields, normalizeDateString } from '$lib/utils/util';
+import { getPatientNote } from '$lib/utils/resourceAnnotations';
 
 export interface DateSpan {
   start: number;
@@ -75,21 +77,30 @@ function collectText(value: unknown, out: string[]) {
   }
 }
 
-// Text depends on what the index resolves, so cache per index
-const cache = new WeakMap<object, WeakMap<object, string>>();
+// Text depends on what the index resolves, so cache per index. Each entry also records the patient
+// note it was built with: a saved note changes the resource's meta in place (see
+// applyAnnotationsInPlace), on the same helper the entry is keyed by.
+interface CachedText {
+  text: string;
+  note: string | undefined;
+}
+const cache = new WeakMap<object, WeakMap<object, CachedText>>();
 const NO_INDEX = {};
 
 // Lowercased searchable text for a resource, plus that of the resources it references (one level
 // deep, e.g. the Medication behind a MedicationRequest). Patient references are left out: every
 // resource points at the patient, so including them would make a patient's name match everything.
+// The note the patient added to the resource is included too, though meta otherwise isn't.
 export function getSearchText(item: CategorizedResource, index?: ReferenceIndex): string {
-  const perIndex = cache.get(index ?? NO_INDEX) ?? new WeakMap<object, string>();
+  const perIndex = cache.get(index ?? NO_INDEX) ?? new WeakMap<object, CachedText>();
   cache.set(index ?? NO_INDEX, perIndex);
+  const note = getPatientNote(item.rh.resource);
   const cached = perIndex.get(item.rh);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined && cached.note === note) return cached.text;
 
   const parts: string[] = [];
   collectText(item.rh.resource, parts);
+  if (note) parts.push(note);
   if (index) {
     for (const ref of collectReferences(item.rh.resource)) {
       const target = index.resolve(ref, item.source);
@@ -99,6 +110,6 @@ export function getSearchText(item: CategorizedResource, index?: ReferenceIndex)
     }
   }
   const text = parts.join(' ').toLowerCase();
-  perIndex.set(item.rh, text);
+  perIndex.set(item.rh, { text, note });
   return text;
 }
