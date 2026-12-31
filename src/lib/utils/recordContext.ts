@@ -4,6 +4,7 @@ import { PLACEHOLDER_SYSTEM } from '$lib/config/config';
 import { MAX_RECORD_CHARS } from '$lib/config/chat';
 import type { ResourceCollection } from '$lib/utils/ResourceCollection';
 import type { ResourceHelper } from '$lib/utils/ResourceHelper';
+import { getPatientNote } from '$lib/utils/resourceAnnotations';
 
 export interface RecordContext {
   /** Serialized record: "## ResourceType" headers, then one compact JSON resource per line */
@@ -58,7 +59,8 @@ function compact(value: unknown): unknown {
 /**
  * A resource as sent to the model: ids and references are kept so related resources can be
  * linked (e.g. MedicationRequest.medicationReference -> Medication), everything else in
- * TOP_LEVEL_SKIP / SKIP_ANYWHERE is removed, as are empty values.
+ * TOP_LEVEL_SKIP / SKIP_ANYWHERE is removed, as are empty values. A note the patient added to
+ * the resource (kept in its meta, which is otherwise dropped) is included as patientNote.
  */
 export function compactResource(resource: Resource): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -67,6 +69,8 @@ export function compactResource(resource: Resource): Record<string, unknown> {
     const compacted = compact(value);
     if (compacted !== undefined) out[key] = compacted;
   }
+  const patientNote = getPatientNote(resource);
+  if (patientNote) out.patientNote = patientNote;
   return out;
 }
 
@@ -84,8 +88,9 @@ function typeRank(type: string) {
 
 /**
  * Serializes the patient's included resources, across every dataset, as context for the
- * health record chat. Stops adding resources once maxChars would be exceeded and reports how
- * many were left out.
+ * health record chat. Resources the patient flagged as incorrect or not relevant start out
+ * excluded (see ResourceHelper.include), so they are left out too. Stops adding resources once
+ * maxChars would be exceeded and reports how many were left out.
  */
 export function buildRecordContext(
   collections: ResourceCollection[],
