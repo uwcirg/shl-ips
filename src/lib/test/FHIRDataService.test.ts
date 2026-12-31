@@ -8,6 +8,7 @@ import {
 } from '$lib/utils/FHIRDataService';
 import { StateManager } from '$lib/utils/StateManager';
 import { ResourceCollection } from '$lib/utils/ResourceCollection';
+import { annotationsVersion, getPatientNote, isFlagged, withAnnotations } from '$lib/utils/resourceAnnotations';
 
 // vi.mock factories are hoisted above this file's own top-level const declarations, so
 // anything they reference (including plain string constants) must come from vi.hoisted()
@@ -683,6 +684,29 @@ describe('FHIRDataService', () => {
       expect(ids()).toEqual(['ds-1', 'obs-1', 'obs-2']);
     });
 
+    it('keeps a note and flag saved during a reload once the reloaded data replaces it', async () => {
+      const { service, answerPage2, state } = setUp([observation('old')]);
+      const serveSync = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+        init?.method === 'PUT' ? jsonResponse(JSON.parse(init.body as string)) : serveSync(url)
+      );
+
+      await service.loadUserData();
+      await until(() => fetchMock.mock.calls.some(([url]: unknown[]) => url === PAGE_2));
+      await service.saveResourceAnnotations(
+        service.findDatasetResource('Observation', 'old')!,
+        { flagged: true, note: 'Not mine' }
+      );
+      // The reload's copy of it was fetched before the save
+      answerPage2(jsonResponse({ entry: [{ resource: observation('old') }] }));
+      await until(() => state() === StateManager.State.IDLE);
+
+      const reloaded = service.findDatasetResource('Observation', 'old')!;
+      expect(getPatientNote(reloaded.resource)).toBe('Not mine');
+      expect(isFlagged(reloaded.original_resource)).toBe(true);
+      expect(reloaded.include).toBe(false);
+    });
+
     it('keeps the pages already shown when a later page fails', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const { service, answerPage2, ids, state } = setUp();
@@ -693,6 +717,115 @@ describe('FHIRDataService', () => {
       await until(() => state() === StateManager.State.ERROR);
 
       expect(ids()).toEqual(['ds-1', 'obs-1']);
+    });
+  });
+
+  describe('saveResourceAnnotations', () => {
+    const URL = `${BASE}/Observation/obs-a`;
+    const observation = (overrides: Record<string, unknown> = {}) =>
+      ({ resourceType: 'Observation', id: 'obs-a', status: 'final', code: { text: 'Glucose' }, ...overrides }) as any;
+
+    function setUp(resource = observation()) {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      service.addDatasetToUserResources(
+        new ResourceCollection([datasetPatient('ds-1', 'labs', 'upload', 'src-1'), resource])
+      );
+      return { service, rh: service.findDatasetResource('Observation', 'obs-a')! };
+    }
+
+    // What the server sends back for a PUT: what was sent, as a new version
+    const asSaved = (init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      return { ...body, meta: { ...body.meta, versionId: '2' } };
+    };
+
+    it('PUTs the resource with its flag and note and updates its helper in place', async () => {
+      const { service, rh } = setUp();
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => jsonResponse(asSaved(init)));
+      const versionBefore = get(annotationsVersion);
+
+      await service.saveResourceAnnotations(rh, { flagged: true, note: '  Was resolved in 2021 ' });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(URL);
+      expect(init.method).toBe('PUT');
+      const sent = JSON.parse(init.body);
+      expect(sent.code).toEqual({ text: 'Glucose' });
+      expect(isFlagged(sent)).toBe(true);
+      expect(getPatientNote(sent)).toBe('Was resolved in 2021');
+      // The same helper, now with what the server saved
+      expect(service.findDatasetResource('Observation', 'obs-a')).toBe(rh);
+      expect(rh.resource.meta?.versionId).toBe('2');
+      expect(rh.original_resource.meta?.versionId).toBe('2');
+      expect(getPatientNote(rh.resource)).toBe('Was resolved in 2021');
+      expect(rh.include).toBe(false);
+      expect(get(annotationsVersion)).toBeGreaterThan(versionBefore);
+    });
+
+    it('removes the flag with a $meta-delete, since the server keeps tags across a PUT', async () => {
+      const { service, rh } = setUp(withAnnotations(observation(), { flagged: true, note: 'Old note' }));
+      const flagTag = rh.resource.meta!.tag![0];
+      fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+        if (init.method === 'PUT') {
+          // The flag is still there after the PUT
+          const saved = asSaved(init);
+          return jsonResponse({ ...saved, meta: { ...saved.meta, tag: [flagTag] } });
+        }
+        return jsonResponse({ resourceType: 'Parameters' });
+      });
+
+      await service.saveResourceAnnotations(rh, { flagged: false, note: 'New note' });
+
+      expect(fetchMock.mock.calls.map(([url, init]: any[]) => [init.method, url])).toEqual([
+        ['PUT', URL],
+        ['POST', `${URL}/$meta-delete`]
+      ]);
+      const parameters = JSON.parse(fetchMock.mock.calls[1][1].body);
+      expect(parameters.parameter[0].valueMeta.tag).toEqual([{ system: flagTag.system, code: flagTag.code }]);
+      expect(isFlagged(rh.resource)).toBe(false);
+      expect(getPatientNote(rh.resource)).toBe('New note');
+      expect(rh.resource.meta?.versionId).toBe('2');
+      expect(rh.include).toBe(true);
+    });
+
+    it('changes nothing and throws when the PUT fails', async () => {
+      const { service, rh } = setUp();
+      fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 403 }));
+
+      await expect(service.saveResourceAnnotations(rh, { flagged: true, note: 'Note' })).rejects.toThrow(FHIRServiceError);
+
+      expect(rh.resource.meta).toBeUndefined();
+      expect(rh.include).toBe(true);
+    });
+
+    it('keeps the saved note and the flag, and throws, when only the $meta-delete fails', async () => {
+      const { service, rh } = setUp(withAnnotations(observation(), { flagged: true, note: '' }));
+      const flagTag = rh.resource.meta!.tag![0];
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        if (init.method === 'PUT') {
+          const saved = asSaved(init);
+          return jsonResponse({ ...saved, meta: { ...saved.meta, tag: [flagTag] } });
+        }
+        return jsonResponse({}, { ok: false, status: 403 });
+      });
+
+      await expect(service.saveResourceAnnotations(rh, { flagged: false, note: 'Saved anyway' }))
+        .rejects.toThrow(/flag could not be removed/);
+
+      expect(getPatientNote(rh.resource)).toBe('Saved anyway');
+      expect(isFlagged(rh.resource)).toBe(true);
+      expect(rh.include).toBe(false);
+    });
+
+    it('uses what it sent when the saved resource cannot be read', async () => {
+      const { service, rh } = setUp();
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: vi.fn().mockRejectedValue(new SyntaxError('empty')) });
+
+      await service.saveResourceAnnotations(rh, { flagged: false, note: 'A note' });
+
+      expect(getPatientNote(rh.resource)).toBe('A note');
     });
   });
 
@@ -951,6 +1084,34 @@ describe('FHIRDataService', () => {
       expect(prepared.diff!.updated.map((p) => (p.existing as any).id)).toEqual(['old-kept']);
       expect(prepared.diff!.removed.map((r: any) => r.id)).toEqual(['old-gone']);
       expect(prepared.diff!.added.map((r: any) => r.resourceType).sort()).toEqual(['Observation', 'QuestionnaireResponse']);
+    });
+
+    it('carries flags and notes over to the resources that replace annotated ones', async () => {
+      const service = new FHIRDataService(fakeAuth());
+      service.setMasterPatient(taggedPatient({ id: 'master-1' }));
+      const system = 'urn:test:source:src-1/Observation';
+      const existing = (id: string, value: string) =>
+        ({ resourceType: 'Observation', id, identifier: [{ system, value }] }) as any;
+      service.addDatasetToUserResources(new ResourceCollection([
+        datasetPatient('p-old', 'labs', 'upload', 'src-1', 'Src One'),
+        withAnnotations(existing('old-a', 'a'), { flagged: true, note: 'Not mine' }),
+        withAnnotations(existing('old-b', 'b'), { flagged: false, note: 'Their own note is kept' })
+      ]));
+
+      const prepared = await service.prepareImport(event([
+        { resourceType: 'Observation', id: 'a', subject: { reference: 'Patient/p' }, valueString: 'changed' },
+        withAnnotations({ resourceType: 'Observation', id: 'b', subject: { reference: 'Patient/p' } } as any, { flagged: false, note: 'Imported note' }),
+        { resourceType: 'Observation', id: 'c', subject: { reference: 'Patient/p' } }
+      ]));
+
+      const byId = (id: string) => prepared.resources.find((r) => r.id === id)!;
+      expect(isFlagged(byId('a'))).toBe(true);
+      expect(getPatientNote(byId('a'))).toBe('Not mine');
+      expect(getPatientNote(byId('b'))).toBe('Imported note');
+      expect(isFlagged(byId('c'))).toBe(false);
+      expect(getPatientNote(byId('c'))).toBeUndefined();
+      // Annotations aren't content, so an otherwise unchanged resource still counts as unchanged
+      expect(prepared.diff!.unchanged.map((p) => p.incoming.id)).toEqual(['b']);
     });
 
     describe('while existing data is still loading in', () => {

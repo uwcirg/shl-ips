@@ -77,6 +77,8 @@ export function buildSystemPrompt(record: string): string {
     'treatment decisions, suggest the patient talk with their care team.',
     '',
     'The record is a set of FHIR R4 resources, one JSON object per line, grouped by resource type.',
+    'A "patientNote" field on a resource is a note the patient wrote about that record, such as a',
+    'clarification or correction. Take it into account as the patient\'s own account of that record.',
     'If there are multiple patient records and ids, assume that all records belong to the same patient.',
     '<health_record>',
     recordSection,
@@ -95,7 +97,9 @@ export function buildToolsSystemPrompt(): string {
     'language. You are not a substitute for professional medical advice; for diagnosis or',
     'treatment decisions, suggest the patient talk with their care team.',
     '',
-    'Tool results are FHIR R4 resources as JSON.'
+    'Tool results are FHIR R4 resources as JSON. A "patientNote" field on a resource is a note the',
+    'patient wrote about that record, such as a clarification or correction. Take it into account as',
+    'the patient\'s own account of that record.'
   ].join('\n');
 }
 

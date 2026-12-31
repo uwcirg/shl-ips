@@ -1,5 +1,6 @@
 import type { Resource } from 'fhir/r4';
 import { PATIENT_REFERENCE_FIELDS } from '$lib/utils/util';
+import { isFlagged } from '$lib/utils/resourceAnnotations';
 
 export interface SerializedResourceHelper {
     resource: Resource;
@@ -67,7 +68,8 @@ export class ResourceHelper {
     constructor(resource: Resource, inject?: boolean, include?: boolean) {
         this.id = crypto.randomUUID();
         this.original_resource = resource;
-        this.include = include ?? true;
+        // A resource the patient flagged as incorrect or not relevant starts out excluded
+        this.include = include ?? !isFlagged(resource);
         this.inject = inject ?? false;
         this.simple_resource = this.simplify(resource);
         this.resource = JSON.parse(JSON.stringify(resource)) as Resource;

@@ -1,6 +1,7 @@
 // import {PUBLIC_BASE_URL} from '$env/static/public';
 import PUBLIC_PROVIDER_ENDPOINTS from '$lib/config/public-provider-endpoints.json';
 import { CATEGORIES, METHODS } from '$lib/config/tags';
+import { SYSTEM_BASE } from '$lib/config/systems';
 
 const env = (key: string, fallback: any = import.meta.env[key]) => {
   if (typeof window === 'undefined') {
@@ -14,7 +15,6 @@ export const SYSTEM_NAME = env('VITE_SYSTEM_NAME');
 
 export const API_BASE = env('VITE_API_BASE');
 
-const SYSTEM_BASE = 'http://fhir.wahealthsummary.cirg.uw.edu';
 export const INTERMEDIATE_FHIR_SERVER_BASE = env('VITE_INTERMEDIATE_FHIR_SERVER_BASE');
 export const IDENTIFIER_SYSTEM = 'http://keycloak.cirg.uw.edu';
 export const CATEGORY_SYSTEM = `${SYSTEM_BASE}/CodeSystem/wahealthsummary-category`;

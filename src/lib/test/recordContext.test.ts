@@ -18,6 +18,8 @@ vi.mock('$lib/config/config', () => ({
 }));
 
 import { buildRecordContext, compactResource } from '$lib/utils/recordContext';
+import { searchRecords } from '$lib/utils/recordTools';
+import { withAnnotations } from '$lib/utils/resourceAnnotations';
 
 function patient(placeholder: boolean) {
   return {
@@ -60,6 +62,21 @@ describe('compactResource', () => {
       code: { text: 'Blood pressure', coding: [{ system: 'http://loinc.org', code: '85354-9' }] },
       subject: { reference: 'Patient/patient-1' }
     });
+  });
+});
+
+describe('compactResource with patient annotations', () => {
+  it('includes the patient note as patientNote, though the rest of meta is still dropped', () => {
+    const noted = withAnnotations(observation('obs-1') as any, { flagged: false, note: 'Taken after exercise' });
+
+    const compacted = compactResource(noted);
+
+    expect(compacted.patientNote).toBe('Taken after exercise');
+    expect(compacted).not.toHaveProperty('meta');
+  });
+
+  it('adds no patientNote to a resource without a note', () => {
+    expect(compactResource(observation('obs-1') as any)).not.toHaveProperty('patientNote');
   });
 });
 
@@ -115,5 +132,46 @@ describe('buildRecordContext', () => {
 
   it('returns an empty record when nothing is loaded', () => {
     expect(buildRecordContext([])).toEqual({ text: '', count: 0, omitted: 0 });
+  });
+
+  it('leaves out resources the patient flagged as incorrect or not relevant', () => {
+    const flagged = withAnnotations(observation('obs-2', 'Heart rate') as any, { flagged: true, note: 'Not mine' });
+    const rc = new ResourceCollection([patient(true), observation('obs-1'), flagged] as any);
+
+    const context = buildRecordContext([rc]);
+
+    expect(context.text).toContain('"id":"obs-1"');
+    expect(context.text).not.toContain('"id":"obs-2"');
+    expect(context.text).not.toContain('Not mine');
+  });
+
+  it("includes the patient's note on resources that aren't flagged", () => {
+    const noted = withAnnotations(observation('obs-1') as any, { flagged: false, note: 'Taken after exercise' });
+    const rc = new ResourceCollection([patient(true), noted] as any);
+
+    const context = buildRecordContext([rc]);
+
+    expect(context.text).toContain('"patientNote":"Taken after exercise"');
+  });
+});
+
+describe('searchRecords with patient annotations', () => {
+  it('never returns resources the patient flagged as incorrect or not relevant', () => {
+    const flagged = withAnnotations(observation('obs-2', 'Blood pressure repeat') as any, { flagged: true, note: '' });
+    const rc = new ResourceCollection([patient(true), observation('obs-1'), flagged] as any);
+
+    const result = searchRecords([rc], { types: ['Observation'], text: 'blood pressure' });
+
+    expect(result.totalMatches).toBe(1);
+    expect(result.results.map((r) => r.id)).toEqual(['obs-1']);
+  });
+
+  it("returns the patient's note with a resource", () => {
+    const noted = withAnnotations(observation('obs-1') as any, { flagged: false, note: 'Taken after exercise' });
+    const rc = new ResourceCollection([patient(true), noted] as any);
+
+    const result = searchRecords([rc], { types: ['Observation'] });
+
+    expect(result.results[0].patientNote).toBe('Taken after exercise');
   });
 });

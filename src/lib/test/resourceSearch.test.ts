@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { CategorizedResource } from '$lib/stores/categorizedResources';
 import { ResourceHelper } from '$lib/utils/ResourceHelper';
 import { getResourceDateSpan, getSearchText } from '$lib/utils/resourceSearch';
+import { applyAnnotationsInPlace, withAnnotations } from '$lib/utils/resourceAnnotations';
 
 const item = (resource: any): CategorizedResource =>
   ({ source: 'src', rh: new ResourceHelper(resource), renderInfo: { mode: 'raw' } });
@@ -20,6 +21,30 @@ describe('getSearchText', () => {
     expect(text).not.toContain('abc123');
     expect(text).not.toContain('example.com');
     expect(text).not.toContain('narrative only');
+  });
+
+  it("includes the patient's note on the resource, but no other meta", () => {
+    const resource = withAnnotations(
+      { resourceType: 'Condition', code: { text: 'Asthma' }, meta: { source: 'clinic-feed' } } as any,
+      { flagged: false, note: 'Outgrew it as a teenager' }
+    );
+
+    const text = getSearchText(item(resource));
+
+    expect(text).toContain('outgrew it as a teenager');
+    expect(text).not.toContain('clinic-feed');
+  });
+
+  it('picks up a note saved after the text was first built', () => {
+    const condition = item({ resourceType: 'Condition', code: { text: 'Asthma' } });
+    expect(getSearchText(condition)).not.toContain('outgrew');
+
+    const saved = withAnnotations(condition.rh.resource, { flagged: false, note: 'Outgrew it as a teenager' });
+    applyAnnotationsInPlace(condition.rh, saved.meta);
+    expect(getSearchText(condition)).toContain('outgrew it as a teenager');
+
+    applyAnnotationsInPlace(condition.rh, undefined);
+    expect(getSearchText(condition)).not.toContain('outgrew');
   });
 });
 

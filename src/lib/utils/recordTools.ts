@@ -11,6 +11,8 @@ import { getResourceDateSpan, getSearchText } from '$lib/utils/resourceSearch';
 // Client-side implementations of the health chat's record tools (see RECORD_TOOL_DEFINITIONS in
 // $lib/config/chatTools). The model asks for data by tool call; these run in the browser over
 // the resources the user has included, so only what the model asks for is sent to the server.
+// Resources the patient flagged as incorrect or not relevant start out excluded (see
+// ResourceHelper.include), so the tools never return them.
 
 /** Hard cap on results per search, whatever the model asks for */
 const MAX_RESULTS = 20;
