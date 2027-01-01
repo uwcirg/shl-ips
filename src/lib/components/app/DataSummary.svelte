@@ -1,15 +1,13 @@
 <script lang="ts">
-  import { download } from '$lib/utils/util.js';
   import { createEventDispatcher, getContext, onDestroy } from 'svelte';
   import { type Writable } from 'svelte/store';
   import {
     Button,
-    ButtonGroup,
     Col,
     Icon,
-    Offcanvas,
     Row
   } from '@sveltestrap/sveltestrap';
+  import type { BundleEntry } from 'fhir/r4';
   import { ResourceHelper } from '$lib/utils/ResourceHelper.js';
   import CategoryView from '$lib/components/app/CategoryView.svelte';
   import {getFriendlySourceNameBySource} from '$lib/utils/resourceCollectionUtils';
@@ -28,6 +26,8 @@
   import LoadingBar from '$lib/components/app/LoadingBar.svelte';
   import ListSkeleton from '$lib/components/app/ListSkeleton.svelte';
   import { goto } from '$app/navigation';
+  import ResourceDetailOffcanvas from '$lib/components/app/ResourceDetailOffcanvas.svelte';
+  import type { ResourceAnnotations } from '$lib/utils/resourceAnnotations';
 
   let colorMap = getContext<Writable<Map<string, string>>>('colorMap');
   
@@ -148,54 +148,14 @@
   const statusDispatch = createEventDispatcher<{ 'status-update': string }>();
   const errorDispatch = createEventDispatcher<{ error: string }>();
 
-  let json = '';
-  let resourceType = '';
-  let isOpen = false;
-  function setJson(rh: ResourceHelper) {
-    json = JSON.stringify(rh.resource, null, 2);
-    resourceType = rh.resource.resourceType;
-    isOpen = true;
-  }
-  function toggle() {
-    isOpen = !isOpen;
-  }
+  // Flags and notes are saved to the server, when there is one to save to
+  export let onSave: ((rh: ResourceHelper, annotations: ResourceAnnotations) => Promise<void>) | undefined =
+    fhirDataService ? (rh, annotations) => fhirDataService.saveResourceAnnotations(rh, annotations) : undefined;
+
+  let details: ResourceDetailOffcanvas;
+  const openDetails = (rh: ResourceHelper, entries: BundleEntry[]) => details.open(rh, entries);
 </script>
-<Offcanvas
-  {isOpen}
-  {toggle}
-  scroll={false}
-  header={resourceType + ' JSON'}
-  placement="end"
-  title={resourceType + ' JSON'}
-  style="display: flex;  overflow-y:hidden; height: 100dvh; width: fit-content; max-width: 80dvw; min-width: var(--bs-offcanvas-width);"
->
-  <Row class="d-flex" style="height: 100%">
-    <Row class="d-flex pe-0" style="height:calc(100% - 50px)">
-      <Col class="d-flex pe-0" style="height:100%">
-        <div class="d-flex pe-0 pb-0 code-container w-100">
-          <pre class="code"><code>{json}</code></pre>
-        </div>
-      </Col>
-    </Row>
-    <Row class="d-flex pe-0" style="height:50px">
-      <Col class="d-flex justify-content-start align-items-end" style="padding-top: 1rem">
-        <ButtonGroup>
-          <Button size="sm" color="primary" on:click={() => navigator.clipboard.writeText(json)}
-            ><Icon name="clipboard" /> Copy</Button
-          >
-          <Button
-            size="sm"
-            outline
-            color="secondary"
-            on:click={() => download(resourceType + '.json', json)}
-          >
-            <Icon name="download" /> Download
-          </Button>
-        </ButtonGroup>
-      </Col>
-    </Row>
-  </Row>
-</Offcanvas>
+<ResourceDetailOffcanvas bind:this={details} {onSave} />
 
 
 {#if $syncProgress.total > 0 && $syncProgress.done < $syncProgress.total}
@@ -257,17 +217,17 @@
                 ></div>
               </div>
               <Col class="ps-0 resource-content overflow-auto justify-content-center align-items-center">
-                <UnitDisplay {unit} entries={valuesAsBundleEntries} advanced={$mode === 'advanced'} onView={setJson} />
+                <UnitDisplay {unit} entries={valuesAsBundleEntries} advanced={$mode === 'advanced'} onView={(rh) => openDetails(rh, valuesAsBundleEntries)} />
               </Col>
               <Col class="d-flex justify-content-end align-items-center" style="max-width: fit-content">
-                {#if $mode === 'advanced' && unit.kind === 'single'}
+                {#if unit.kind === 'single'}
                   <Button
                     size="sm"
                     color="secondary"
                     outline
                     on:click={(event) => {
                       event.stopPropagation();
-                      setJson(unit.item.rh)
+                      openDetails(unit.item.rh, valuesAsBundleEntries);
                     }}
                   >
                     View

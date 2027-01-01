@@ -176,6 +176,7 @@
               <FHIRResourceList
                 resourceCollection={ocDataset.collection}
                 loading={datasetLoading}
+                onSave={(rh, annotations) => fhirDataService.saveResourceAnnotations(rh, annotations)}
                 bind:submitting={$loading}
                 scroll={false}
                 on:status-update={ ({ detail }) => { /*updateStatus(detail)*/ } }
