@@ -753,7 +753,6 @@ export class FHIRDataService {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/fhir+json',
-          'Prefer': 'return=representation',
           'Authorization': authorization
         },
         body: JSON.stringify(updated)
